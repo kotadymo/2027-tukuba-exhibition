@@ -112,7 +112,7 @@
 }
 
 .batch-video-option:hover {
-  background: rgba(255, 255, 255, 0.035);
+  background: color-mix(in srgb, var(--text) 3.5%, transparent);
 }
 
 .batch-video-option .MuiCheckbox-root {
@@ -194,7 +194,7 @@
   height: 10px;
   overflow: hidden;
   border-radius: 20px;
-  background: rgba(195, 245, 106, 0.12);
+  background: color-mix(in srgb, var(--accent) 12.0%, transparent);
 }
 
 .batch-stat-grid {
@@ -212,7 +212,7 @@
   padding: 12px;
   border: 1px solid var(--border-soft);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.025);
+  background: color-mix(in srgb, var(--text) 2.5%, transparent);
 }
 
 .batch-stat-grid span {
@@ -254,7 +254,7 @@
   padding: 12px 14px;
   border: 1px solid var(--border-soft);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.02);
+  background: color-mix(in srgb, var(--text) 2.0%, transparent);
 }
 
 .batch-video-result > div {
@@ -320,7 +320,7 @@
   padding: 10px 12px;
   border: 1px solid var(--border-soft);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.02);
+  background: color-mix(in srgb, var(--text) 2.0%, transparent);
   color: var(--text);
   cursor: pointer;
   text-align: left;
@@ -328,8 +328,8 @@
 
 .batch-history-item:hover,
 .batch-history-item.is-selected {
-  border-color: rgba(195, 245, 106, 0.35);
-  background: rgba(195, 245, 106, 0.07);
+  border-color: color-mix(in srgb, var(--accent) 35.0%, transparent);
+  background: color-mix(in srgb, var(--accent) 7.0%, transparent);
 }
 
 .batch-history-item > span {

@@ -27,6 +27,10 @@ import PlaylistPlayRounded from '@mui/icons-material/PlaylistPlayRounded'
 import VolumeUpOutlined from '@mui/icons-material/VolumeUpOutlined'
 import { apiRequest, apiResourceUrl, liveSocketUrl, uploadFile } from './services/api.js'
 import './App.css'
+import {ModeButton,Fullscreen} from './design/Controls.jsx'
+import {Menu} from '@mui/material'
+import More from '@mui/icons-material/MoreHorizRounded'
+import Shield from '@mui/icons-material/VerifiedUserOutlined'
 
 const StudyPage = lazy(() => import("./components/StudyPage.jsx"))
 const QuizPage = lazy(() => import('./components/QuizPage.jsx'))
@@ -36,7 +40,7 @@ const navigation = [
   { id: 'dashboard', label: 'ダッシュボード', icon: <DashboardOutlined /> },
   { id: 'batch-jobs', label: '一括推論', icon: <PlaylistPlayRounded /> },
   { id: 'quiz', label: '問題に挑戦', icon: <SchoolOutlined /> },
-  { id: 'study', label: '安全学習', icon: <SchoolOutlined /> },
+  { id: 'study', label: '安全学習', icon: <Shield /> },
   { id: 'models', label: 'モデル管理', icon: <Inventory2Outlined /> },
   { id: 'hazard-reasons', label: '危険理由マスター', icon: <ReportProblemOutlined /> },
   { id: 'settings', label: '設定', icon: <SettingsOutlined /> },
@@ -497,6 +501,7 @@ function HazardReasonEditor({ reason, onSave, onCancel, saving }) {
 }
 
 function App() {
+  const [menu, setMenu] = useState(null)
   const [page, setPage] = useState('dashboard')
   const [loading, setLoading] = useState(true)
   const [apiError, setApiError] = useState('')
@@ -1266,7 +1271,7 @@ function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setPage('dashboard') }}>
-          <span className="brand-mark">T</span>
+          <span className="brand-mark"><Shield /></span>
           <span>
             <strong>TSUKUBA</strong>
             <small>EXHIBITION · AI VISION</small>
@@ -1278,6 +1283,7 @@ function App() {
             <ButtonBase
               className={`nav-item ${page === item.id ? 'is-active' : ''}`}
               key={item.id}
+              title={item.label} aria-label={item.label} aria-current={page===item.id ? "page":undefined}
               onClick={() => {
                 if (item.id === 'alerts') {
                   setAlertFilterJobId(null)
@@ -1288,11 +1294,20 @@ function App() {
               type="button"
             >
               <span className="nav-icon">{item.icon}</span>
-              <span>{item.label}</span>
+              <span className="wide-name">{item.label}</span>
+              <span className="short-name">{({dashboard:'ホーム','batch-jobs':'一括推論',quiz:'クイズ',study:'安全学習'})[item.id]}</span>
               {item.id === 'batch-jobs' && batchJobActive && <span className="nav-count batch-nav-count">進行</span>}
               {item.id === 'alerts' && alertCount > 0 && <span className="nav-count">{alertCount}</span>}
             </ButtonBase>
           ))}
+          <ButtonBase className="more-nav" aria-current={navigation.slice(4).some(item=>item.id===page)?"page":undefined} aria-haspopup="menu" aria-expanded={!!menu} onClick={e=>setMenu(e.currentTarget)}><More/>その他</ButtonBase>
+          <Menu anchorEl={menu} open={!!menu} onClose={()=>setMenu(null)}>
+            {navigation.slice(4).map(item=><MenuItem key={item.id} selected={item.id===page} onClick={()=>{
+              setMenu(null)
+              if(item.id==='alerts'){setAlertFilterJobId(null); refreshData(null).catch(()=>{})}
+              setPage(item.id)
+            }}>{item.icon}　{item.label}</MenuItem>)}
+          </Menu>
         </nav>
         <div className="sidebar-bottom">
           <div className="connection-card">
@@ -1313,6 +1328,7 @@ function App() {
             <h1>{navigation.find((item) => item.id === page)?.label}</h1>
           </div>
           <div className="topbar-actions">
+            <ModeButton /><Fullscreen />
             <div className={`backend-pill ${socketStatus === 'connected' ? 'is-online' : ''}`}>
               <span className="status-dot" />
               {socketStatus === 'connected' ? 'システム稼働中' : '接続待ち'}

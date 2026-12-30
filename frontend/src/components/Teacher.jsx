@@ -1,3 +1,5 @@
+import StudyNav from './StudyNav.jsx'
+import { LinearProgress, Chip } from '@mui/material'
 import { useState } from 'react'
 import { Snapshot, date, states } from './StudyPage.jsx'
 import { Candidates, Library, purpose } from './Materials.jsx'
@@ -34,7 +36,7 @@ function Assign({ data, send, read }) {
             required
             placeholder="匿名ID（空白区切り） S01 S02"
           />
-          <button>登録</button>
+          <button className="go">登録</button>
         </form>
         <details>
           <summary>学習コード一覧（{data.roster.length}人）</summary>
@@ -61,7 +63,7 @@ function Assign({ data, send, read }) {
             })
           }}
         >
-          <select required name="classroom">
+          <select required aria-label="配信先クラス" name="classroom">
             {groups.map((g) => (
               <option key={g}>{g}</option>
             ))}
@@ -196,11 +198,43 @@ function Overview({ data, send, read }) {
       <p>
         配信 {date(task.assigned)}　期限 {date(task.due)}
       </p>
+      <div className="kpis">
+        {[
+          ['完了率', rate(works, (w) => w.completed)],
+          ['未提出', works.filter((w) => !w.completed).length + '人'],
+          [
+            '理由正答率',
+            rate(
+              rows.filter((a) => a.choice !== null),
+              correct,
+            ),
+          ],
+          ['支援候補', works.filter((w) => flags(w)).length + '人'],
+        ].map(([title, value]) => (
+          <section key={title}>
+            <span>{title}</span>
+            <strong>{value.split('（')[0]}</strong>
+            <small>
+              {value.includes('（')
+                ? '対象 ' + value.split('（')[1].slice(0, -1)
+                : ''}
+            </small>
+          </section>
+        ))}
+      </div>
       <section>
         <h3>
-          完了率 {rate(works, (w) => w.completed)}　未開始{' '}
+          生徒別の進み具合　未開始{' '}
           {works.filter((w) => w.status === 'new').length}人
         </h3>
+        <LinearProgress
+          aria-label="完了率"
+          variant="determinate"
+          value={
+            (100 * works.filter((w) => w.completed).length) /
+            (works.length || 1)
+          }
+        />
         <p>
           正答率の括弧内は回答数。復習は成績から除き、反復誤答の確認には含めます。
         </p>
@@ -243,7 +277,17 @@ function Overview({ data, send, read }) {
                 <tr key={w.id}>
                   <td>{roster.get(w.learner).name}</td>
                   <td>
-                    {states[w.status]}
+                    <Chip
+                      size="small"
+                      color={
+                        w.completed
+                          ? 'success'
+                          : w.status === 'paused'
+                            ? 'warning'
+                            : 'default'
+                      }
+                      label={states[w.status]}
+                    />
                     {w.completed && w.status !== 'done' ? '（復習）' : ''}
                   </td>
                   <Scores rows={w.answers.filter((a) => !a.review)} />
@@ -358,65 +402,75 @@ export default function Teacher(props) {
   const reports = data.notes.filter((n) => n.item)
   return (
     <>
-      <nav>
-        {[
-          '学習状況',
-          '教材確認',
-          '登録・配信',
-          '危険報告',
-          '教材・品質',
-          '推移・支援',
-          '模擬・管理',
-        ].map((s, i) => (
-          <button
-            key={s}
-            className={tab === i ? 'go' : ''}
-            onClick={() => setTab(i)}
-          >
-            {s}
-          </button>
-        ))}
-      </nav>
-      {tab === 0 && <Overview {...props} />}
-      {tab === 1 && <Candidates {...props} />}
-      {tab === 4 && <Library {...props} />}
-      {tab === 5 && <Analysis data={data} />}
-      {tab === 6 && <Simulation {...props} />}
-      {tab === 2 && <Assign {...props} />}
-      {tab === 3 && (
-        <>
-          <p>報告 {reports.length} 件</p>
-          {reports.map((n) => (
-            <section key={n.id}>
-              <strong>
-                教材 #{n.item}　{date(n.at)}　{n.decision || '未確認'}
-              </strong>
-              <Snapshot
-                read={read}
-                path={'/teacher/image/' + n.item}
-                points={[n]}
-              />
-              <p>{n.body}</p>
-              {['KYT候補', '除外'].map((d) => (
-                <button
-                  key={d}
-                  onClick={() =>
-                    send(
-                      '/teacher/reports/' +
-                        n.id +
-                        '?decision=' +
-                        encodeURIComponent(d),
-                      {},
-                    )
-                  }
-                >
-                  {d}
-                </button>
+      <div className="staff-layout">
+        <StudyNav staff tab={tab} onChange={setTab} />
+        <div className="staff-main" key={tab}>
+          <h2>
+            {
+              [
+                '学習状況',
+                '教材確認',
+                '登録・配信',
+                '危険報告',
+                '教材・品質',
+                '推移・支援',
+                '模擬・管理',
+              ][tab]
+            }
+          </h2>
+          {tab === 0 && (
+            <div className="shortcuts">
+              <button onClick={() => setTab(1)}>教材を確認</button>
+              <button onClick={() => setTab(3)}>
+                未確認の報告　{reports.filter((n) => !n.decision).length}件
+              </button>
+              <button className="go" onClick={() => setTab(2)}>
+                ＋ 課題を作成
+              </button>
+            </div>
+          )}
+          {tab === 0 && <Overview {...props} />}
+          {tab === 1 && <Candidates {...props} />}
+          {tab === 4 && <Library {...props} />}
+          {tab === 5 && <Analysis data={data} />}
+          {tab === 6 && <Simulation {...props} />}
+          {tab === 2 && <Assign {...props} />}
+          {tab === 3 && (
+            <>
+              <p>報告 {reports.length} 件</p>
+              {reports.map((n) => (
+                <section key={n.id}>
+                  <strong>
+                    教材 #{n.item}　{date(n.at)}　{n.decision || '未確認'}
+                  </strong>
+                  <Snapshot
+                    read={read}
+                    path={'/teacher/image/' + n.item}
+                    points={[n]}
+                  />
+                  <p>{n.body}</p>
+                  {['KYT候補', '除外'].map((d) => (
+                    <button
+                      key={d}
+                      onClick={() =>
+                        send(
+                          '/teacher/reports/' +
+                            n.id +
+                            '?decision=' +
+                            encodeURIComponent(d),
+                          {},
+                        )
+                      }
+                    >
+                      {d}
+                    </button>
+                  ))}
+                </section>
               ))}
-            </section>
-          ))}
-        </>
-      )}
+            </>
+          )}
+        </div>
+      </div>{' '}
     </>
   )
 }

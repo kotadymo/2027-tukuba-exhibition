@@ -33,6 +33,7 @@ function Candidate({ read, item, done, send }) {
         候補 #{c.id}　{item.members.length}件
       </h3>
       <small>{item.capture}</small>
+      <small>検出信頼度　{(100 * c.confidence).toFixed(1)}%</small>
       {item.members.length > 1 && (
         <select
           aria-label="代表画像"
@@ -223,39 +224,41 @@ function Edit({ m, send, read }) {
           元に戻す
         </button>
       </div>
-      <label>
-        正答
-        <input name="right" required defaultValue={m.label} />
-      </label>
-      <label>
-        誤答
-        <input name="wrong" required defaultValue={m.wrong} />
-      </label>
-      <label>
-        解説
-        <textarea name="explain" required defaultValue={m.explanation} />
-      </label>
-      <label>
-        承認状態
-        <select name="exclude" defaultValue={m.excluded}>
-          {[
-            '',
-            '誤検出',
-            '正解領域',
-            '危険理由',
-            '不鮮明',
-            '重複',
-            'その他',
-          ].map((k) => (
-            <option key={k} value={k}>
-              {k || '承認'}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button className="go" disabled={!boxes.length || !!point}>
-        新版を保存
-      </button>
+      <div className="revision-fields">
+        <label>
+          正答
+          <input name="right" required defaultValue={m.label} />
+        </label>
+        <label>
+          誤答
+          <input name="wrong" required defaultValue={m.wrong} />
+        </label>
+        <label>
+          解説
+          <textarea name="explain" required defaultValue={m.explanation} />
+        </label>
+        <label>
+          承認状態
+          <select name="exclude" defaultValue={m.excluded}>
+            {[
+              '',
+              '誤検出',
+              '正解領域',
+              '危険理由',
+              '不鮮明',
+              '重複',
+              'その他',
+            ].map((k) => (
+              <option key={k} value={k}>
+                {k || '承認'}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className="go" disabled={!boxes.length || !!point}>
+          新版を保存
+        </button>
+      </div>
     </form>
   )
 }
@@ -296,8 +299,11 @@ export function Library({ data, send, read }) {
           .join(' ／ ')}
       </p>
       {latest.map((m) => (
-        <div key={m.id}>
-          <button onClick={() => setCurrent(current === m.id ? null : m.id)}>
+        <div key={m.id} className="revision">
+          <button
+            aria-expanded={current === m.id}
+            onClick={() => setCurrent(current === m.id ? null : m.id)}
+          >
             #{m.id} 第{m.revision}版 ／ {purpose[m.purpose]} ／{' '}
             {m.excluded || '承認'}　{m.label}
           </button>

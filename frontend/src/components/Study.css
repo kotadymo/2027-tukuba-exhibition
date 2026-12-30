@@ -1,5 +1,5 @@
 .study {
-  max-width: 1100px;
+  max-width: 1440px;
   margin: auto;
   color: var(--text);
   padding: 12px;
@@ -38,32 +38,32 @@
   margin-right: auto;
 }
 .study p {
-  color: #bccad2;
+  color: var(--muted);
 }
 .study input,
-.study button,
+.study button:not(.MuiButtonBase-root),
 .study select,
 .study textarea {
-  color-scheme: dark;
-  border: 1px solid #45555e;
+  color-scheme: inherit;
+  border: 1px solid var(--border);
   color: var(--text);
-  background: var(--panel-raised);
+  background: var(--panel);
   border-radius: 12px;
   padding: 10px 14px;
   max-width: 100%;
   margin: 4px 2px;
   font: inherit;
 }
-.study button {
+.study button:not(.MuiButtonBase-root) {
   cursor: pointer;
   border-radius: 24px;
 }
-.study button:hover {
+.study button:not(.MuiButtonBase-root):hover {
   border-color: var(--accent);
 }
-.study button.go {
+.study button:not(.MuiButtonBase-root).go {
   background: var(--accent);
-  color: #162609;
+  color: var(--accent-dark);
   font-weight: 700;
 }
 .study [role='status'] {
@@ -139,8 +139,8 @@
   height: 20px;
   vertical-align: middle;
 }
-.study button {
-  min-height: 44px;
+.study button:not(.MuiButtonBase-root) {
+  min-height: 48px;
 }
 @media (max-width: 700px) {
   .study section,
@@ -156,10 +156,415 @@
   .study nav {
     gap: 4px;
   }
-  .study button {
+  .study button:not(.MuiButtonBase-root) {
     font-size: 14px;
   }
   .study form label {
     max-width: 100%;
+  }
+}
+.study {
+  container-type: inline-size;
+  line-height: 1.6;
+}
+.study .study-bar {
+  gap: 4px;
+  min-height: 70px;
+}
+.study h2 {
+  font-size: clamp(20px, 2.2vw, 28px);
+  line-height: 1.4;
+  font-weight: 600;
+}
+.study h2 svg,
+.study .go svg {
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.study h3 {
+  font-size: 18px;
+}
+.study .network {
+  height: 5px;
+  margin-bottom: 14px;
+}
+.study :is(input:not([type='checkbox']), select, textarea) {
+  min-height: 48px;
+  min-width: 0;
+  border-color: var(--muted);
+  border-radius: 10px;
+}
+.study :is(textarea, input)::placeholder {
+  color: var(--muted);
+  opacity: 0.9;
+}
+.study button:not(.MuiButtonBase-root) {
+  padding-inline: 20px;
+  font-weight: 600;
+  color: var(--accent);
+  transition: background-color 0.16s;
+}
+.study button:not(.MuiButtonBase-root):hover {
+  background: var(--panel-raised);
+}
+.study button.go:not(.MuiButtonBase-root) {
+  background: var(--accent);
+  color: var(--accent-dark);
+  border-color: transparent;
+}
+.study button.go:not(.MuiButtonBase-root):hover {
+  filter: brightness(0.93);
+}
+.study button.choice:not(.MuiButtonBase-root) {
+  display: block;
+  width: 100%;
+  min-height: 60px;
+  text-align: left;
+  border-radius: 16px;
+  margin: 12px 0;
+  background: var(--panel-raised);
+  color: var(--text);
+}
+.study button.choice:not(.MuiButtonBase-root):hover {
+  background: var(--selected);
+}
+.study fieldset {
+  margin: 0;
+}
+.study fieldset:disabled .study-photo {
+  pointer-events: none;
+}
+.study :is(label, form, form > *, section, details) {
+  min-width: 0;
+  max-width: 100%;
+}
+.study summary {
+  padding: 4px 0;
+  color: var(--accent);
+}
+.study details[open] summary {
+  margin-bottom: 12px;
+}
+.study section,
+.study details {
+  border: none;
+  border-radius: 22px;
+  padding: clamp(16px, 2.2cqw, 28px);
+  box-shadow: 0 1px 3px #132c5314;
+}
+.study section details,
+.study details details {
+  box-shadow: none;
+  background: var(--panel-raised);
+}
+.study .login-card {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 40px;
+  max-width: 920px;
+  margin: 8vh auto;
+  padding: clamp(24px, 4cqw, 56px);
+  border-radius: 32px;
+}
+.study .login-card h3 {
+  font-size: 24px;
+}
+.login-art {
+  background: var(--selected);
+  color: var(--on-selected);
+  border-radius: 24px;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.login-art svg {
+  font-size: 68px;
+}
+.study .login-card form {
+  display: grid;
+  grid-template-columns: 100%;
+  gap: 12px;
+}
+.study .login-card p {
+  font-size: 14px;
+}
+.study .login-card button {
+  justify-self: end;
+  min-width: 140px;
+}
+.study .intro {
+  padding: 24px 30px;
+  border-radius: 24px;
+  background: var(--selected);
+  color: var(--on-selected);
+  margin-block: 16px;
+}
+.study .intro h2 {
+  font-size: 28px;
+}
+.study .MuiLinearProgress-root {
+  height: 8px;
+  border-radius: 8px;
+  margin: 14px 0;
+}
+.study .student-view,
+.study .question {
+  max-width: 920px;
+  margin: auto;
+}
+.study .question h3 {
+  font-size: 15px;
+  color: var(--muted);
+}
+.study .empty {
+  text-align: center;
+  padding: 40px;
+}
+.study .empty svg {
+  color: var(--green);
+  font-size: 40px;
+}
+.study .cards {
+  gap: 18px;
+}
+.study .cards section {
+  overflow-wrap: anywhere;
+}
+.study nav .MuiButtonBase-root {
+  border-radius: 28px;
+  min-height: 50px;
+  padding: 10px 16px;
+  gap: 10px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.study nav .MuiButtonBase-root:hover {
+  background: var(--panel-raised);
+}
+.study nav [aria-current='page'].MuiButtonBase-root {
+  color: var(--on-selected);
+  background: var(--selected);
+  font-weight: 700;
+}
+.study nav .Mui-focusVisible {
+  outline: 2px solid var(--accent);
+}
+.study .learner-nav {
+  justify-content: center;
+}
+.staff-layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 32px;
+}
+.study .staff-nav {
+  display: grid;
+  align-self: start;
+  position: sticky;
+  top: 16px;
+  gap: 4px;
+}
+.study .staff-nav button {
+  justify-content: flex-start;
+}
+.staff-main h2 {
+  margin-top: 0;
+}
+.shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  gap: 4px;
+}
+.shortcuts .go {
+  margin-left: auto;
+}
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+.kpis section {
+  margin: 0;
+  padding: 20px;
+}
+.kpis section:first-child {
+  background: var(--selected);
+  color: var(--on-selected);
+}
+.kpis strong {
+  display: block;
+  font-size: clamp(24px, 3cqw, 36px);
+  font-weight: 500;
+}
+.study .scroll {
+  margin-top: 16px;
+  border-radius: 14px;
+}
+.study th {
+  background: var(--panel-raised);
+}
+.study td,
+.study th {
+  padding: 14px 16px;
+}
+.study tbody tr:hover {
+  background: var(--panel-raised);
+}
+.study .revision button[aria-expanded]:not(.MuiButtonBase-root) {
+  text-align: left;
+  width: 100%;
+  border-radius: 12px;
+}
+.study .revision button[aria-expanded='true']:not(.MuiButtonBase-root) {
+  background: var(--selected);
+}
+@container (max-width:1040px) {
+  .staff-layout {
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 16px;
+  }
+  .study .staff-nav button.MuiButtonBase-root {
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13px;
+    padding: 8px;
+    border-radius: 18px;
+  }
+  .kpis {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@container (max-width:700px) {
+  .study .login-card {
+    grid-template-columns: 1fr;
+    margin: 0 auto;
+    gap: 10px;
+  }
+  .login-art {
+    padding: 18px;
+  }
+  .login-art svg {
+    font-size: 38px;
+  }
+  .staff-layout {
+    display: block;
+  }
+  .study .staff-nav {
+    display: flex;
+    position: static;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 4px 0 12px;
+  }
+  .study .staff-nav button {
+    min-width: 86px;
+  }
+  .study .study-bar h2 {
+    font-size: 18px;
+  }
+  .study .study-bar button:not(.MuiButtonBase-root) {
+    padding-inline: 10px;
+  }
+  .study .intro {
+    padding: 18px;
+  }
+  .study .learner-nav button.MuiButtonBase-root {
+    flex-direction: column;
+    padding: 8px 12px;
+    gap: 3px;
+    font-size: 13px;
+    min-width: 78px;
+    border-radius: 18px;
+  }
+  .study .shortcuts button:not(.MuiButtonBase-root) {
+    padding-inline: 10px;
+  }
+  .study .kpis section {
+    padding: 16px;
+  }
+  .study .study-bar {
+    gap: 0;
+  }
+}
+@media (max-width: 640px) {
+  .standalone.study {
+    padding: 12px;
+  }
+  .standalone.study .learner-nav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 10;
+    padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
+    background: var(--panel-raised);
+    justify-content: space-evenly;
+  }
+  .standalone.study .student-view {
+    padding-bottom: calc(90px + env(safe-area-inset-bottom));
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .study .staff-main,
+  .study .question,
+  .study .intro {
+    animation: reveal 0.18s ease-out;
+  }
+  @keyframes reveal {
+    from {
+      opacity: 0.5;
+      transform: translateY(4px);
+    }
+  }
+}
+.study .scroll :is(th, td, td strong) {
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+}
+.study .scroll th {
+  font-weight: 600;
+}
+.study .revision form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 24px;
+  margin: 16px 0;
+}
+.study .revision-fields label {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+.study .revision-fields textarea {
+  min-height: 94px;
+}
+.study .staff-nav {
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+@container (max-width:980px) {
+  .study .revision form {
+    grid-template-columns: 100%;
+    gap: 12px;
+  }
+}
+@container (max-width:410px) {
+  .study .study-bar .MuiButton-root {
+    min-width: 48px;
+    padding: 4px;
+  }
+  .study .study-bar .MuiButton-startIcon {
+    display: none;
+  }
+  .study .study-bar h2 svg {
+    margin-right: 0;
+  }
+  .study .staff-nav button.MuiButtonBase-root {
+    min-width: 80px;
+  }
+  .study .shortcuts button:not(.MuiButtonBase-root) {
+    font-size: 13px;
+    padding-inline: 8px;
   }
 }

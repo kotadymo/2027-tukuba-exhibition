@@ -1,3 +1,22 @@
+import {
+  LinearProgress,
+  Snackbar,
+  Skeleton,
+  Chip,
+  Button,
+  IconButton,
+  Tooltip,
+  Menu,
+  MenuItem,
+} from '@mui/material'
+import Shield from '@mui/icons-material/VerifiedUserOutlined'
+import Done from '@mui/icons-material/CheckCircleOutlineRounded'
+import Refresh from '@mui/icons-material/RefreshRounded'
+import Save from '@mui/icons-material/FileDownloadOutlined'
+import Logout from '@mui/icons-material/LogoutRounded'
+import Login from '@mui/icons-material/LoginRounded'
+import StudyNav from './StudyNav.jsx'
+import { ModeButton } from '../design/Controls.jsx'
 import { useEffect, useState, useRef } from 'react'
 import { apiRequest, apiResourceUrl } from '../services/api.js'
 import Teacher from './Teacher.jsx'
@@ -50,6 +69,8 @@ export function Snapshot({ read, path, ...props }) {
   const [error, setError] = useState(false)
   useEffect(() => {
     let live = true
+    setImage('')
+    setError(false)
     read(path)
       .then((v) => {
         if (live) setImage('data:image/jpeg;base64,' + v)
@@ -66,7 +87,7 @@ export function Snapshot({ read, path, ...props }) {
   ) : error ? (
     '画像取得失敗'
   ) : (
-    '読み込み中…'
+    <Skeleton variant="rounded" height={200} aria-label="画像を読み込み中" />
   )
 }
 
@@ -125,12 +146,20 @@ function Question({ work: w, send, read, act: submit }) {
   const [point, setPoint] = useState(null)
   const answered = w.recorded || w.correct !== undefined
   return (
-    <section>
+    <section className="question">
+      <LinearProgress
+        aria-label="課題の進み具合"
+        variant="determinate"
+        value={w.review ? 100 : (100 * w.index) / w.total}
+      />
       <h3>
         {w.title}　{w.review ? '復習' : w.index + ' / ' + w.total + ' 問'}
       </h3>
       {w.hint && <p>前回の解説　{w.hint}</p>}
-      <h2>
+      <h2 aria-live="polite">
+        {!report && !w.recorded && answered && w.choice === w.correct && (
+          <Done color="success" />
+        )}
         {report
           ? 'ほかの危険箇所を選択'
           : answered
@@ -202,7 +231,11 @@ function Question({ work: w, send, read, act: submit }) {
             </>
           ) : (
             w.choices?.map((s, i) => (
-              <button key={i} onClick={() => act(w, 'reason', { choice: i })}>
+              <button
+                className="choice"
+                key={i}
+                onClick={() => act(w, 'reason', { choice: i })}
+              >
                 {s}
               </button>
             ))
@@ -216,11 +249,19 @@ function Question({ work: w, send, read, act: submit }) {
 }
 
 function Student({ data, send, read }) {
+  const [tab, setTab] = useState(0)
+  const pending = data.works.filter((w) => w.status !== 'done')
+  const completed = data.works.filter((w) => w.status === 'done')
+  const shown = [pending, completed.filter((w) => w.reviews.length), completed][
+    tab
+  ]
   const [current, setCurrent] = useState(null)
   const work = data.works.find((w) => w.id === current && w.status === 'active')
   const act = async (w, op, extra = {}) => {
     if (await send('/work/' + w.id, { version: w.version, op, ...extra })) {
       setCurrent(w.id)
+      if (['start', 'resume', 'review', 'next', 'pause'].includes(op))
+        window.scrollTo(0, 0)
       return true
     }
     return false
@@ -237,94 +278,148 @@ function Student({ data, send, read }) {
     )
   return (
     <>
-      <h2>
-        {data.group} ／ {data.name} さんの課題
-      </h2>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          send('/plan', {
-            body: e.target.plan.value,
-            work: +e.target.task.value || null,
-            scheduled: e.target.when.value
-              ? new Date(e.target.when.value).toISOString()
-              : null,
-          })
-        }}
-      >
-        <label>
-          学習計画{' '}
-          <input
-            name="plan"
-            defaultValue={data.plan}
-            required
-            maxLength={300}
-            placeholder="夕食後に3問解く"
-          />
-        </label>
-        <select name="task">
-          <option value="">共通計画</option>
-          {data.works
-            .filter((w) => w.status === 'new')
-            .map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.title}
-              </option>
-            ))}
-        </select>
-        <input name="when" aria-label="開始予定" type="datetime-local" />
-        <button>計画を保存</button>
-      </form>
-      {!data.works.length && <p>配信された課題はありません。</p>}
-      {data.works.map((w) => (
-        <section key={w.id}>
-          <h3>
-            {w.title}　{states[w.status]}{' '}
-            {w.purpose === 'pre'
-              ? '事前評価'
-              : w.purpose === 'post'
-                ? '事後評価'
-                : ''}
-          </h3>
-          <p>
-            期限 {date(w.due)} ／ 全{w.total}問
-          </p>
-          {w.options?.length > 1 && (
-            <details>
-              <summary>最初に解く問題を選ぶ</summary>
-              {w.options.map((item) => (
-                <button key={item} onClick={() => act(w, 'start', { item })}>
-                  教材 #{item}
-                </button>
-              ))}
-            </details>
+      <div className="student-view">
+        <StudyNav tab={tab} onChange={setTab} />
+        <div className="intro">
+          <span>
+            {data.group}　{data.name} さん
+          </span>
+          <h2>{['取り組む課題', 'もう一度解いてみよう', '学習記録'][tab]}</h2>
+          <span>
+            {tab === 0
+              ? '残り ' + pending.length + ' 件'
+              : tab === 1
+                ? '復習できる課題 ' + shown.length + ' 件'
+                : '完了した課題 ' + completed.length + ' 件'}
+          </span>
+          {tab === 0 && data.works.length > 0 && (
+            <LinearProgress
+              aria-label="課題の完了率"
+              variant="determinate"
+              value={(100 * completed.length) / data.works.length}
+            />
           )}
-          {w.status === 'done' ? (
-            <>
-              <p>
-                初回の箇所正解 {w.first} / {w.total}　理由正解 {w.score} /{' '}
-                {w.total}
-              </p>
-              {w.reviews.map((item) => (
-                <button key={item} onClick={() => act(w, 'review', { item })}>
-                  教材 #{item} を復習
-                </button>
-              ))}
-            </>
-          ) : (
-            <button
-              className="go"
-              onClick={() =>
-                w.status === 'active'
-                  ? setCurrent(w.id)
-                  : act(w, w.status === 'new' ? 'start' : 'resume')
-              }
+        </div>
+        {tab === 0 && (
+          <details>
+            <summary>学習計画　{data.plan}</summary>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                send('/plan', {
+                  body: e.target.plan.value,
+                  work: +e.target.task.value || null,
+                  scheduled: e.target.when.value
+                    ? new Date(e.target.when.value).toISOString()
+                    : null,
+                })
+              }}
             >
-              {w.status === 'new' ? '開始' : '続きから'}
-            </button>
-          )}
-        </section>
-      ))}
+              <label>
+                学習計画{' '}
+                <input
+                  name="plan"
+                  defaultValue={data.plan}
+                  required
+                  maxLength={300}
+                  placeholder="夕食後に3問解く"
+                />
+              </label>
+              <select aria-label="計画の対象" name="task">
+                <option value="">共通計画</option>
+                {data.works
+                  .filter((w) => w.status === 'new')
+                  .map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.title}
+                    </option>
+                  ))}
+              </select>
+              <input name="when" aria-label="開始予定" type="datetime-local" />
+              <button>計画を保存</button>
+            </form>
+          </details>
+        )}
+        {!shown.length && (
+          <section className="empty">
+            <Done />
+            <p>
+              {
+                [
+                  data.works.length
+                    ? 'すべての課題が完了しました。'
+                    : '配信された課題はありません。',
+                  '復習が必要な課題はありません。',
+                  '完了した課題はここに表示されます。',
+                ][tab]
+              }
+            </p>
+          </section>
+        )}
+        <div className="cards">
+          {shown.map((w) => (
+            <section key={w.id}>
+              <Chip
+                size="small"
+                color={w.status === 'done' ? 'success' : 'primary'}
+                variant="outlined"
+                label={states[w.status]}
+              />
+              <h3>
+                {w.title}　
+                {w.purpose === 'pre'
+                  ? '事前評価'
+                  : w.purpose === 'post'
+                    ? '事後評価'
+                    : ''}
+              </h3>
+              <p>
+                期限 {date(w.due)} ／ 全{w.total}問
+              </p>
+              {w.options?.length > 1 && (
+                <details>
+                  <summary>最初に解く問題を選ぶ</summary>
+                  {w.options.map((item) => (
+                    <button
+                      key={item}
+                      onClick={() => act(w, 'start', { item })}
+                    >
+                      教材 #{item}
+                    </button>
+                  ))}
+                </details>
+              )}
+              {w.status === 'done' ? (
+                <>
+                  <p>
+                    初回の箇所正解 {w.first} / {w.total}　理由正解 {w.score} /{' '}
+                    {w.total}
+                  </p>
+                  {w.reviews.map((item) => (
+                    <button
+                      key={item}
+                      onClick={() => act(w, 'review', { item })}
+                    >
+                      教材 #{item} を復習
+                    </button>
+                  ))}
+                </>
+              ) : (
+                <button
+                  className="go"
+                  onClick={() =>
+                    w.status === 'active'
+                      ? setCurrent(w.id)
+                      : act(w, w.status === 'new' ? 'start' : 'resume')
+                  }
+                >
+                  {w.status === 'new' ? '開始' : '続きから'}
+                </button>
+              )}
+            </section>
+          ))}
+        </div>
+      </div>
     </>
   )
 }
@@ -362,6 +457,7 @@ export default function StudyPage({ standalone }) {
       live = false
     }
   }, [standalone])
+  const [anchor, setAnchor] = useState(null)
   const [account, setAccount] = useState(null)
   const [data, setData] = useState(null)
   const [message, setMessage] = useState('')
@@ -407,7 +503,8 @@ export default function StudyPage({ standalone }) {
         body: JSON.stringify(body),
       })
       await load(account)
-      setMessage('保存しました')
+      if (!path.startsWith('/work/') || path.endsWith('/report'))
+        setMessage('保存しました')
     })
   }
   async function download(zip = false) {
@@ -429,70 +526,144 @@ export default function StudyPage({ standalone }) {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000)
   }
   return (
-    <div className="study">
+    <div className={standalone ? 'study standalone' : 'study'}>
       <div className="study-bar">
-        <h2>安全学習</h2>
+        <h2>
+          <Shield color="primary" /> 安全学習
+        </h2>
+        {standalone && <ModeButton />}
         {account && (
           <>
-            <button disabled={busy} onClick={() => run(() => load(account))}>
-              再読み込み
-            </button>
+            <Tooltip title="再読み込み">
+              <IconButton
+                aria-label="再読み込み"
+                disabled={busy}
+                onClick={() => run(() => load(account))}
+              >
+                <Refresh />
+              </IconButton>
+            </Tooltip>
             {account.teacher && (
               <>
-                <button onClick={() => run(download)}>CSV出力</button>
-                <button onClick={() => run(() => download('data'))}>
-                  集計 ZIP
-                </button>
-                <button onClick={() => run(() => download(true))}>
-                  KYT候補 ZIP
-                </button>
+                <Button
+                  startIcon={<Save />}
+                  onClick={(e) => setAnchor(e.currentTarget)}
+                  aria-expanded={!!anchor}
+                  aria-haspopup="menu"
+                >
+                  出力
+                </Button>
+                <Menu
+                  anchorEl={anchor}
+                  open={!!anchor}
+                  onClose={() => setAnchor(null)}
+                >
+                  {['CSV出力', '集計 ZIP', 'KYT候補 ZIP'].map((label, i) => (
+                    <MenuItem
+                      key={label}
+                      onClick={() => {
+                        setAnchor(null)
+                        run(() => download([false, 'data', true][i]))
+                      }}
+                    >
+                      {label}
+                    </MenuItem>
+                  ))}
+                </Menu>
               </>
             )}
-            <button
-              disabled={busy}
-              onClick={() => {
-                sessionStorage.removeItem('study-code')
-                setAccount(null)
-                setData(null)
-                setMessage('')
-              }}
-            >
-              ログアウト
-            </button>
+            <Tooltip title="ログアウト">
+              <IconButton
+                aria-label="ログアウト"
+                disabled={busy}
+                onClick={() => {
+                  sessionStorage.removeItem('study-code')
+                  setAccount(null)
+                  setData(null)
+                  setMessage('')
+                }}
+              >
+                <Logout />
+              </IconButton>
+            </Tooltip>
           </>
         )}
       </div>
-      <div role="status">{busy ? '通信中…' : message}</div>
+      <div className="network">
+        {busy && <LinearProgress aria-label="通信中" />}
+      </div>
+      <Snackbar
+        key={message}
+        open={!!message}
+        autoHideDuration={message === '保存しました' ? 2000 : 6500}
+        onClose={() => setMessage('')}
+        message={message}
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+      />
       <fieldset disabled={busy}>
         {!account ? (
-          <section>
-            <h3>研究用モード</h3>
-            <p>模擬データ用です。氏名などの個人情報を入力しないでください。</p>
-            <form onSubmit={login}>
-              <select
-                name="roleType"
-                defaultValue={standalone === 'teacher' ? 'teacher' : 'student'}
-                disabled={!!standalone}
-                aria-label="利用者"
-              >
-                <option value="student">生徒</option>
-                <option value="teacher">教員</option>
-              </select>
-              <input
-                name="keycode"
-                type="password"
-                autoComplete="off"
-                required
-                placeholder="学習コード または 教員キー"
-              />
-              {standalone === 'student' && (
-                <label>
-                  <input name="remember" type="checkbox" />
-                  このタブの再読込時に復元
-                </label>
-              )}
-              <button className="go">ログイン</button>
-            </form>
+          <section className="login-card">
+            <div className="login-art">
+              <Shield />
+              <h3>
+                {standalone === 'teacher'
+                  ? '教員ログイン'
+                  : standalone === 'student'
+                    ? '生徒ログイン'
+                    : '安全学習を始める'}
+              </h3>
+              <span>
+                {standalone === 'teacher'
+                  ? '教材の確認・課題の配信・学習状況の確認'
+                  : '写真を見て、危険なところを探してみよう。'}
+              </span>
+            </div>
+            <div>
+              <h3>
+                {standalone === 'student'
+                  ? '学習コード'
+                  : standalone === 'teacher'
+                    ? '教員キー'
+                    : 'アカウント'}
+              </h3>
+              <p>
+                模擬データ用です。氏名などの個人情報を入力しないでください。
+              </p>
+              <form onSubmit={login}>
+                <select
+                  name="roleType"
+                  defaultValue={
+                    standalone === 'teacher' ? 'teacher' : 'student'
+                  }
+                  hidden={!!standalone}
+                  disabled={!!standalone}
+                  aria-label="利用者"
+                >
+                  <option value="student">生徒</option>
+                  <option value="teacher">教員</option>
+                </select>
+                <input
+                  name="keycode"
+                  type="password"
+                  autoComplete="off"
+                  required
+                  aria-label="ログインコード"
+                  placeholder={
+                    standalone ? 'コードを入力' : '学習コード または 教員キー'
+                  }
+                />
+                {standalone === 'student' && (
+                  <label>
+                    <input name="remember" type="checkbox" />
+                    このタブの再読込時に復元
+                  </label>
+                )}
+                <button className="go">
+                  <Login />
+                  ログイン
+                </button>
+              </form>
+            </div>
           </section>
         ) : account.teacher ? (
           <Teacher data={data} read={account.read} send={send} />
