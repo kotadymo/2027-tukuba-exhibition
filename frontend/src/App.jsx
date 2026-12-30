@@ -501,6 +501,7 @@ function HazardReasonEditor({ reason, onSave, onCancel, saving }) {
 }
 
 function App() {
+  const [demo,setDemo]=useState(false)
   const [menu, setMenu] = useState(null)
   const [page, setPage] = useState('dashboard')
   const [loading, setLoading] = useState(true)
@@ -1268,7 +1269,7 @@ function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={page==="quiz"&&demo?"app-shell presenting":"app-shell"}>
       <aside className="sidebar">
         <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setPage('dashboard') }}>
           <span className="brand-mark"><Shield /></span>
@@ -1289,7 +1290,7 @@ function App() {
                   setAlertFilterJobId(null)
                   refreshData(null).catch(() => {})
                 }
-                setPage(item.id)
+                setDemo(false);setPage(item.id)
               }}
               type="button"
             >
@@ -1305,7 +1306,7 @@ function App() {
             {navigation.slice(4).map(item=><MenuItem key={item.id} selected={item.id===page} onClick={()=>{
               setMenu(null)
               if(item.id==='alerts'){setAlertFilterJobId(null); refreshData(null).catch(()=>{})}
-              setPage(item.id)
+              setDemo(false);setPage(item.id)
             }}>{item.icon}　{item.label}</MenuItem>)}
           </Menu>
         </nav>
@@ -1340,7 +1341,7 @@ function App() {
             )}
             {page !== 'quiz' && (
               <AppButton
-                onClick={() => setPage('quiz')}
+                onClick={() => {setDemo(false);setPage('quiz')}}
                 startIcon={<SchoolOutlined />}
                 variant="contained"
               >
@@ -1405,6 +1406,14 @@ function App() {
 
         {page === 'dashboard' && (
           <div className="page-content dashboard-page">
+            <details className="demo-guide">
+              <summary>展示デモ・操作ガイド</summary>
+              <AppButton variant="contained" onClick={()=>{setDemo(true);setPage('quiz')}}>展示デモを開始</AppButton>
+              <p>イラストの練習問題を表示します。90秒間操作がないと開始画面に戻ります。回答は保存しません。</p>
+              <ol><li>実演では「一括推論」で動画を処理し、「アラート履歴」で候補を確認します。</li>
+              <li>「安全学習」の教員画面で教材を承認し、課題を配信します。</li>
+              <li>生徒が回答した後、「教材分析」でタップ位置を確認します。模擬データは「模擬・管理」から作成できます。</li></ol>
+            </details>
             <section className="metrics-grid">
               <div className="metric-card">
                 <span className="metric-label">入力ソース</span>
@@ -1697,7 +1706,7 @@ function App() {
         {page === 'study' && <Suspense fallback={<div>読み込み中…</div>}><StudyPage /></Suspense>}
         {page === 'quiz' && (
           <Suspense fallback={<div className="empty-list">教材画面を読み込んでいます…</div>}>
-            <QuizPage onBack={() => setPage('dashboard')} />
+            <QuizPage demo={demo} onBack={() => setPage('dashboard')} />
           </Suspense>
         )}
 

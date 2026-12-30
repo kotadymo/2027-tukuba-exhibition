@@ -177,7 +177,38 @@ def approve(eid: int, data: Review, db=Depends(session)):
     check(data.source in members, "代表画像が不正です")
     if db.bind.dialect.name == "sqlite":
         db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    m = stage(db, eid, data, records(db))
+    save(db)
+    return m.id
+
+
+class BatchReject(BaseModel):
+    items: list[Review] = Field(min_length=1, max_length=20)
+
+
+@router.post("/exclude-batch")
+def exclude_batch(data: BatchReject, db=Depends(session)):
+    if db.bind.dialect.name == "sqlite":
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     rows = records(db)
+    used = set()
+    for item in data.items:
+        members = set(item.group or [item.source])
+        check(
+            item.excluded and not used.intersection(members),
+            "除外理由または対象を確認してください",
+        )
+        used.update(members)
+        row = next((r for r in rows if source_key(r) == item.source), None)
+        check(row, "候補が変更されました", 409)
+        stage(db, row.event_id, item, rows)
+    save(db)
+    return len(data.items)
+
+
+def stage(db, eid, data, rows):
+    members = set(data.group or [data.source])
+    check(data.source in members, "代表画像が不正です")
     group = [r for r in rows if source_key(r) in members]
     check(len(group) == len(members), "候補が変更されました", 409)
     group.sort(key=stamp)
@@ -197,6 +228,7 @@ def approve(eid: int, data: Review, db=Depends(session)):
     q.update(
         frame=f"{r.frame_id}/{r.captured_at.isoformat()}",
         capture=key,
+        captured=r.captured_at.isoformat(),
         purpose=data.purpose,
         members=sorted(members),
         revision=1,
@@ -215,8 +247,7 @@ def approve(eid: int, data: Review, db=Depends(session)):
         excluded=data.excluded,
     )
     db.add(m)
-    save(db)
-    return m.id
+    return m
 
 
 @router.post("/materials/{mid}/revise")

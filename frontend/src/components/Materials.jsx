@@ -10,7 +10,7 @@ export const purpose = {
   exhibit: '展示用（配信なし）',
 }
 
-function Candidate({ read, item, done, send }) {
+function Candidate({ read, item, done, send, checked, toggle }) {
   const [id, choose] = useState(item.id)
   const [start] = useState(() => Date.now())
   const [mode, setMode] = useState(item.fixed || 'learn')
@@ -32,6 +32,10 @@ function Candidate({ read, item, done, send }) {
       <h3>
         候補 #{c.id}　{item.members.length}件
       </h3>
+      <label>
+        <input type="checkbox" checked={checked} onChange={toggle} />{' '}
+        一括除外の対象
+      </label>
       <small>{item.capture}</small>
       <small>検出信頼度　{(100 * c.confidence).toFixed(1)}%</small>
       {item.members.length > 1 && (
@@ -93,6 +97,8 @@ function Candidate({ read, item, done, send }) {
 }
 
 export function Candidates({ read, send, data }) {
+  const [marked, mark] = useState([])
+  const [reason, setReason] = useState('重複')
   const [page, setPage] = useState({ items: [] })
   const [before, setBefore] = useState(null)
   const [grouped, setGrouped] = useState(true)
@@ -106,6 +112,7 @@ export function Candidates({ read, send, data }) {
     )
       .then((p) => {
         if (live) {
+          mark([])
           setPage(p)
           setError('')
         }
@@ -144,12 +151,61 @@ export function Candidates({ read, send, data }) {
       <button disabled={!page.before} onClick={() => setBefore(page.before)}>
         次の20場面
       </button>
+      <div>
+        <select
+          aria-label="一括除外理由"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+        >
+          {['重複', '不鮮明', '誤検出', '正解領域', '危険理由', 'その他'].map(
+            (r) => (
+              <option key={r}>{r}</option>
+            ),
+          )}
+        </select>
+        <button
+          disabled={!marked.length}
+          onClick={async () => {
+            const items = page.items
+              .filter((c) => marked.includes(c.source))
+              .map((c) => ({
+                source: c.source,
+                group: c.members.map((m) => m.source),
+                excluded: reason,
+                purpose: c.fixed || 'learn',
+              }))
+            if (
+              items.length &&
+              confirm(
+                items.length +
+                  '場面（計' +
+                  items.reduce((sum, i) => sum + i.group.length, 0) +
+                  '件）を「' +
+                  reason +
+                  '」で除外しますか？',
+              )
+            ) {
+              if (await send('/teacher/exclude-batch', { items })) mark([])
+            }
+          }}
+        >
+          選択した{marked.length}場面を除外
+        </button>
+      </div>
       <div className="cards">
         {page.items.map((c) => (
           <Candidate
             read={read}
             key={c.source + '-' + grouped + '-' + c.fixed}
             item={c}
+            checked={marked.includes(c.source)}
+            toggle={() =>
+              mark((old) =>
+                old.includes(c.source)
+                  ? old.filter((id) => id !== c.source)
+                  : [...old, c.source],
+              )
+            }
             send={send}
             done={() =>
               setPage((p) => ({
@@ -263,9 +319,25 @@ function Edit({ m, send, read }) {
   )
 }
 
-export function Library({ data, send, read }) {
-  const [current, setCurrent] = useState(null)
+export function Library({ data, send, read, root }) {
+  const [current, setCurrent] = useState(
+    data.materials.find((m) => m.root === root && !m.archived)?.id,
+  )
+  const [query, search] = useState('')
+  const [status, setStatus] = useState('')
+  const [day, setDay] = useState('')
+  const [capture, setCapture] = useState('')
+  const [focus, setFocus] = useState(root)
+  const [limit, more] = useState(12)
   const latest = data.materials.filter((m) => !m.archived)
+  const filtered = latest.filter(
+    (m) =>
+      (!focus || m.root === focus) &&
+      (!query || m.label.includes(query)) &&
+      (!capture || m.capture === capture) &&
+      (!day || m.captured?.startsWith(day)) &&
+      (!status || Boolean(m.excluded) === (status === 'excluded')),
+  )
   const approved = latest.filter((m) => !m.excluded)
   const reasons = [
     ...new Set(latest.filter((m) => m.excluded).map((m) => m.excluded)),
@@ -298,18 +370,99 @@ export function Library({ data, send, read }) {
           )
           .join(' ／ ')}
       </p>
-      {latest.map((m) => (
-        <div key={m.id} className="revision">
-          <button
-            aria-expanded={current === m.id}
-            onClick={() => setCurrent(current === m.id ? null : m.id)}
+      <div>
+        {focus && <button onClick={() => setFocus(null)}>全教材に戻る</button>}
+        <input
+          type="search"
+          placeholder="危険理由を検索"
+          aria-label="危険理由を検索"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+        <select
+          aria-label="承認状態で絞り込み"
+          value={status}
+          onChange={(e) => setStatus(e.target.value)}
+        >
+          <option value="">全状態</option>
+          <option value="approved">承認</option>
+          <option value="excluded">除外</option>
+        </select>
+        <select
+          aria-label="撮影元で絞り込み"
+          value={capture}
+          onChange={(e) => setCapture(e.target.value)}
+        >
+          <option value="">全撮影元</option>
+          {[...new Set(latest.map((m) => m.capture).filter(Boolean))].map(
+            (c) => (
+              <option key={c}>{c}</option>
+            ),
+          )}
+        </select>
+        <label>
+          フレーム記録日
+          <input
+            type="date"
+            value={day}
+            onChange={(e) => setDay(e.target.value)}
+          />
+        </label>
+        <p>該当 {filtered.length} 件</p>
+      </div>
+      <div className="cards">
+        {filtered.slice(0, limit).map((m) => (
+          <div
+            key={m.id}
+            className="revision"
+            style={{ gridColumn: current === m.id ? '1/-1' : undefined }}
           >
-            #{m.id} 第{m.revision}版 ／ {purpose[m.purpose]} ／{' '}
-            {m.excluded || '承認'}　{m.label}
-          </button>
-          {current === m.id && <Edit m={m} send={send} read={read} />}
-        </div>
-      ))}
+            {current !== m.id && (
+              <Snapshot
+                read={read}
+                path={'/teacher/image/' + m.id}
+                boxes={m.boxes}
+              />
+            )}
+            <button
+              aria-expanded={current === m.id}
+              onClick={() => setCurrent(current === m.id ? null : m.id)}
+            >
+              #{m.id} 第{m.revision}版 ／ {purpose[m.purpose]} ／{' '}
+              {m.excluded || '承認'}　{m.label}
+            </button>
+            {current === m.id && (
+              <>
+                <Edit m={m} send={send} read={read} />
+                <h3>改訂履歴</h3>
+                <div className="comparisons">
+                  {data.materials
+                    .filter((v) => v.root === m.root)
+                    .map((v) => (
+                      <article key={v.id}>
+                        <strong>
+                          第{v.revision}版 ／ {v.excluded || '承認'}　
+                          {new Date(v.reviewed).toLocaleString('ja-JP')}
+                        </strong>
+                        <Snapshot
+                          read={read}
+                          path={'/teacher/image/' + v.id}
+                          boxes={v.boxes}
+                        />
+                        <p>正答　{v.label}</p>
+                        <p>誤答　{v.wrong}</p>
+                        <p>解説　{v.explanation}</p>
+                      </article>
+                    ))}
+                </div>
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+      {limit < filtered.length && (
+        <button onClick={() => more(limit + 12)}>さらに12件表示</button>
+      )}{' '}
     </section>
   )
 }

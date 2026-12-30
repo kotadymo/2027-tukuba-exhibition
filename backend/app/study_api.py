@@ -150,6 +150,14 @@ def mine(user=Depends(learner), db=Depends(session)):
         "name": user.name,
         "group": user.group,
         "plan": user.plan,
+        "plans": [
+            {"body": p.body, "work": p.work, "at": p.at, "scheduled": p.scheduled}
+            for p in db.scalars(
+                select(PlanEntry)
+                .where(PlanEntry.learner == user.id)
+                .order_by(PlanEntry.id.desc())
+            )
+        ],
         "works": [
             view(db, w)
             for w in db.scalars(
@@ -232,7 +240,7 @@ def work_row(w):
         "task": w.task,
         "status": w.status,
         "history": w.history,
-        "answers": w.answers,
+        "answers": [{**a, "seconds": elapsed(a, w.history)} for a in w.answers],
         "completed": w.completed,
     }
 
@@ -284,6 +292,9 @@ def dashboard(db=Depends(session)):
                 "explanation": m.question["explanation"],
                 "purpose": m.question.get("purpose", "learn"),
                 "capture": m.question.get("capture"),
+                "root": m.question.get("root", m.id),
+                "captured": m.question.get("captured")
+                or m.question.get("frame", "").partition("/")[2],
                 "revision": m.question.get("revision", 1),
                 "archived": m.question.get("archived", False),
                 "members": len(m.question.get("members", [m.source])),

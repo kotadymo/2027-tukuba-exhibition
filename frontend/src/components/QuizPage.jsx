@@ -1,3 +1,17 @@
+import workshop from './workshop.svg'
+import { Fullscreen } from '../design/Controls.jsx'
+const sample = {
+  image_width: 800,
+  image_height: 450,
+  target_bbox: [336, 246, 484, 354],
+  choices: [
+    { id: 1, text: '通路の箱につまずくおそれがあるため' },
+    { id: 2, text: '箱の色が作業台と似ているため' },
+  ],
+  correct_choice_id: 1,
+  explanation:
+    '作業台の間は人が通ります。箱は決められた置き場に移し、通路を空けておきます。',
+}
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Alert,
@@ -22,7 +36,25 @@ import { apiRequest, apiResourceUrl } from '../services/api.js'
 
 const clampZoom = (value) => Math.min(3, Math.max(1, value))
 
-export default function QuizPage({ onBack }) {
+export default function QuizPage({ onBack, demo }) {
+  const [waiting, wait] = useState(false)
+  const [miss, setMiss] = useState(false)
+  useEffect(() => {
+    if (!demo || waiting) return
+    let timer
+    const reset = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => wait(true), 90000)
+    }
+    reset()
+    const events = ['pointerdown', 'keydown', 'wheel', 'touchmove']
+    events.forEach((e) => window.addEventListener(e, reset))
+    return () => {
+      clearTimeout(timer)
+      events.forEach((e) => window.removeEventListener(e, reset))
+    }
+  }, [demo, waiting])
+
   const [attempt, setAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -36,6 +68,11 @@ export default function QuizPage({ onBack }) {
   const question = questions[questionIndex]
 
   useEffect(() => {
+    if (demo) {
+      setQuestions([sample])
+      setLoading(false)
+      return
+    }
     let active = true
     apiRequest('/quiz/generate', {
       method: 'POST',
@@ -55,21 +92,26 @@ export default function QuizPage({ onBack }) {
     return () => {
       active = false
     }
-  }, [attempt])
+  }, [attempt, demo])
 
-  const handleTargetPointer = useCallback((event) => {
-    if (phase !== 'tap' || !question || !imageRef.current) return
-    if (event.button !== undefined && event.button !== 0) return
-    const bounds = imageRef.current.getBoundingClientRect()
-    if (!bounds.width || !bounds.height) return
-    const x = (event.clientX - bounds.left) * question.image_width / bounds.width
-    const y = (event.clientY - bounds.top) * question.image_height / bounds.height
-    const [x1, y1, x2, y2] = question.target_bbox
-    if (x >= x1 && x <= x2 && y >= y1 && y <= y2) {
-      event.preventDefault()
-      setPhase('reason')
-    }
-  }, [phase, question])
+  const handleTargetPointer = useCallback(
+    (event) => {
+      if (phase !== 'tap' || !question || !imageRef.current) return
+      if (event.button !== undefined && event.button !== 0) return
+      const bounds = imageRef.current.getBoundingClientRect()
+      if (!bounds.width || !bounds.height) return
+      const x =
+        ((event.clientX - bounds.left) * question.image_width) / bounds.width
+      const y =
+        ((event.clientY - bounds.top) * question.image_height) / bounds.height
+      const [x1, y1, x2, y2] = question.target_bbox
+      if (x >= x1 && x <= x2 && y >= y1 && y <= y2) {
+        event.preventDefault()
+        setPhase('reason')
+      } else setMiss(true)
+    },
+    [phase, question],
+  )
 
   const chooseReason = () => {
     if (phase !== 'reason') return
@@ -82,6 +124,7 @@ export default function QuizPage({ onBack }) {
       return
     }
     setQuestionIndex((current) => current + 1)
+    setMiss(false)
     setPhase('tap')
     setImageError(false)
     setZoom(1)
@@ -95,12 +138,29 @@ export default function QuizPage({ onBack }) {
     setEmptyReason('')
     setQuestions([])
     setQuestionIndex(0)
+    setMiss(false)
     setPhase('tap')
     setImageError(false)
     setZoom(1)
     setAttempt((current) => current + 1)
   }
 
+  if (demo && waiting)
+    return (
+      <Stack spacing={3} sx={{ alignItems: 'center', py: 10 }}>
+        <Typography variant="h1">危険を見つけよう</Typography>
+        <Button
+          variant="contained"
+          onClick={() => {
+            beginAgain()
+            wait(false)
+          }}
+        >
+          体験を始める
+        </Button>
+        <Button onClick={onBack}>展示を終了</Button>
+      </Stack>
+    )
   if (loading) {
     return (
       <Box sx={{ minHeight: '65vh', display: 'grid', placeItems: 'center' }}>
@@ -115,8 +175,14 @@ export default function QuizPage({ onBack }) {
   if (error) {
     return (
       <Stack spacing={3} sx={{ alignItems: 'center', py: 8 }}>
-        <Alert severity="error" sx={{ width: 'min(100%, 760px)' }}>{error}</Alert>
-        <Button startIcon={<ArrowBackRounded />} onClick={onBack} variant="outlined">
+        <Alert severity="error" sx={{ width: 'min(100%, 760px)' }}>
+          {error}
+        </Alert>
+        <Button
+          startIcon={<ArrowBackRounded />}
+          onClick={onBack}
+          variant="outlined"
+        >
           ダッシュボードへ戻る
         </Button>
       </Stack>
@@ -125,13 +191,20 @@ export default function QuizPage({ onBack }) {
 
   if (questions.length === 0) {
     return (
-      <Stack spacing={3} sx={{ alignItems: 'center', py: 10, textAlign: 'center' }}>
+      <Stack
+        spacing={3}
+        sx={{ alignItems: 'center', py: 10, textAlign: 'center' }}
+      >
         <SchoolOutlined color="primary" sx={{ fontSize: 64 }} />
         <Typography variant="h2">教材を準備中です</Typography>
         <Typography color="text.secondary" variant="body1">
           {emptyReason || '危険フレームがまだありません'}
         </Typography>
-        <Button startIcon={<ArrowBackRounded />} onClick={onBack} variant="outlined">
+        <Button
+          startIcon={<ArrowBackRounded />}
+          onClick={onBack}
+          variant="outlined"
+        >
           ダッシュボードへ戻る
         </Button>
       </Stack>
@@ -143,19 +216,30 @@ export default function QuizPage({ onBack }) {
       <Box className="quiz-page">
         <Card className="quiz-complete-card" elevation={1}>
           <CardContent>
-            <Stack spacing={3} sx={{ alignItems: 'center', textAlign: 'center', py: { xs: 3, md: 8 } }}>
+            <Stack
+              spacing={3}
+              sx={{
+                alignItems: 'center',
+                textAlign: 'center',
+                py: { xs: 3, md: 8 },
+              }}
+            >
               <CheckCircleRounded color="primary" sx={{ fontSize: 88 }} />
               <Typography variant="h1">体験ありがとうございました</Typography>
               <Typography color="text.secondary" variant="body1">
                 危険な箇所を見つけ、作業の安全について確認しました。
               </Typography>
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ pt: 2 }}>
+              <Stack
+                direction={{ xs: 'column', sm: 'row' }}
+                spacing={2}
+                sx={{ pt: 2 }}
+              >
                 <Button
                   onClick={beginAgain}
                   startIcon={<ReplayRounded />}
                   variant="contained"
                 >
-                  もう一度挑戦
+                  {demo ? '次の方へ' : 'もう一度挑戦'}
                 </Button>
                 <Button
                   onClick={onBack}
@@ -172,8 +256,10 @@ export default function QuizPage({ onBack }) {
     )
   }
 
-  const progress = ((questionIndex + 1) / questions.length) * 100
-  const imageUrl = apiResourceUrl(question.image_url)
+  const progress =
+    ((questionIndex + (phase === 'explanation' ? 1 : 0)) / questions.length) *
+    100
+  const imageUrl = demo ? workshop : apiResourceUrl(question.image_url)
   const displayedTarget = phase !== 'tap'
 
   return (
@@ -181,7 +267,11 @@ export default function QuizPage({ onBack }) {
       <Stack
         direction={{ xs: 'column', md: 'row' }}
         spacing={2}
-        sx={{ alignItems: { xs: 'stretch', md: 'center' }, justifyContent: 'space-between', mb: 3 }}
+        sx={{
+          alignItems: { xs: 'stretch', md: 'center' },
+          justifyContent: 'space-between',
+          mb: 3,
+        }}
       >
         <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
           <IconButton aria-label="ダッシュボードへ戻る" onClick={onBack}>
@@ -189,11 +279,12 @@ export default function QuizPage({ onBack }) {
           </IconButton>
           <Box>
             <Typography color="text.secondary" variant="overline">
-              安全教育クイズ
+              {demo ? '展示デモ ／ イラスト教材・記録なし' : '安全教育クイズ'}
             </Typography>
             <Typography variant="h2">危険を見つけよう</Typography>
           </Box>
         </Stack>
+        {demo && <Fullscreen />}
         <Typography color="text.secondary" variant="h3">
           {questionIndex + 1} / {questions.length} 問
         </Typography>
@@ -229,7 +320,9 @@ export default function QuizPage({ onBack }) {
             spacing={1}
             sx={{ alignItems: 'center', justifyContent: 'flex-end', mb: 1 }}
           >
-            <Typography color="text.secondary" variant="body2">画像の拡大</Typography>
+            <Typography color="text.secondary" variant="body2">
+              画像の拡大
+            </Typography>
             <IconButton
               aria-label="画像を縮小"
               disabled={zoom <= 1}
@@ -238,7 +331,11 @@ export default function QuizPage({ onBack }) {
             >
               <ZoomOutRounded />
             </IconButton>
-            <Typography color="text.secondary" sx={{ minWidth: 48, textAlign: 'center' }} variant="body2">
+            <Typography
+              color="text.secondary"
+              sx={{ minWidth: 48, textAlign: 'center' }}
+              variant="body2"
+            >
               {Math.round(zoom * 100)}%
             </Typography>
             <IconButton
@@ -259,7 +356,7 @@ export default function QuizPage({ onBack }) {
                 maxHeight: '68vh',
                 transform: `scale(${zoom})`,
                 transformOrigin: 'center center',
-                width: `min(100%, ${68 * question.image_width / question.image_height}vh)`,
+                width: `min(100%, ${(68 * question.image_width) / question.image_height}vh)`,
               }}
             >
               <Box
@@ -328,10 +425,20 @@ export default function QuizPage({ onBack }) {
                   <Button
                     key={choice.id}
                     onClick={chooseReason}
-                    sx={{ flex: 1, justifyContent: 'flex-start', minHeight: 76, px: 3, py: 2, textAlign: 'left' }}
+                    sx={{
+                      flex: 1,
+                      justifyContent: 'flex-start',
+                      minHeight: 76,
+                      px: 3,
+                      py: 2,
+                      textAlign: 'left',
+                    }}
                     variant="outlined"
                   >
-                    <Typography sx={{ whiteSpace: 'normal', textAlign: 'left' }} variant="body1">
+                    <Typography
+                      sx={{ whiteSpace: 'normal', textAlign: 'left' }}
+                      variant="body1"
+                    >
                       {index + 1}. {choice.text}
                     </Typography>
                   </Button>
@@ -343,13 +450,25 @@ export default function QuizPage({ onBack }) {
           {phase === 'explanation' && (
             <Stack spacing={2} sx={{ mt: 3 }}>
               <Alert icon={<CheckCircleRounded />} severity="info">
-                <Typography fontWeight={700} variant="body1">正しい危険理由</Typography>
-                <Typography>{question.choices.find((choice) => choice.id === question.correct_choice_id)?.text}</Typography>
+                <Typography fontWeight={700} variant="body1">
+                  正しい危険理由
+                </Typography>
+                <Typography>
+                  {
+                    question.choices.find(
+                      (choice) => choice.id === question.correct_choice_id,
+                    )?.text
+                  }
+                </Typography>
               </Alert>
               <Card variant="outlined">
                 <CardContent>
-                  <Typography color="text.secondary" variant="overline">解説</Typography>
-                  <Typography variant="body1">{question.explanation}</Typography>
+                  <Typography color="text.secondary" variant="overline">
+                    解説
+                  </Typography>
+                  <Typography variant="body1">
+                    {question.explanation}
+                  </Typography>
                 </CardContent>
               </Card>
               <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
@@ -358,15 +477,23 @@ export default function QuizPage({ onBack }) {
                   onClick={advance}
                   variant="contained"
                 >
-                  {questionIndex + 1 === questions.length ? '完了画面へ' : '次の問題'}
+                  {questionIndex + 1 === questions.length
+                    ? '完了画面へ'
+                    : '次の問題'}
                 </Button>
               </Box>
             </Stack>
           )}
 
           {phase === 'tap' && (
-            <Typography color="text.secondary" sx={{ mt: 2, textAlign: 'center' }} variant="body2">
-              画像を拡大して、危険だと思う場所をタップしてください。
+            <Typography
+              color="text.secondary"
+              sx={{ mt: 2, textAlign: 'center' }}
+              variant="body2"
+            >
+              {miss
+                ? 'もう一度、危険箇所を選んでください。'
+                : '画像を拡大して、危険だと思う場所をタップしてください。'}
             </Typography>
           )}
         </CardContent>

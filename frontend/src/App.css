@@ -2748,3 +2748,8 @@ td:first-child {
 @media(min-width:641px) and (max-width:900px){
  .side-nav .nav-item.MuiButtonBase-root{min-height:48px}
 }
+.demo-guide {background:var(--panel);margin:0 0 16px;border-radius:16px;padding:14px 18px}
+.demo-guide summary {color:var(--accent);font-weight:600;cursor:pointer}
+.demo-guide[open] summary {margin-bottom:12px}
+.presenting :is(.sidebar,.topbar,.page-footer) {display:none}
+.app-shell.presenting .main-area {margin:0 auto;max-width:1300px;padding:18px}

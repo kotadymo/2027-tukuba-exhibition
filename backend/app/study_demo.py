@@ -108,14 +108,15 @@ def generate(data: Scenario, db=Depends(session)):
                 events.append({"op": "pause", "at": stamp(3)})
                 row.status = "paused"
             else:
-                x, y, r, b = target(m.question)
+                x, y, r, b = rng.choice(m.question.get("boxes", [target(m.question)]))
                 if rng.randrange(100) >= data.accuracy:
                     boxes = m.question.get("boxes", [target(m.question)])
                     miss = next(
                         (
                             (i / 10, j / 10)
-                            for i in range(11)
-                            for j in range(11)
+                            for i, j in rng.sample(
+                                [(i, j) for i in range(11) for j in range(11)], 121
+                            )
                             if not any(
                                 l <= i / 10 <= rr and t <= j / 10 <= bb
                                 for l, t, rr, bb in boxes
@@ -129,7 +130,12 @@ def generate(data: Scenario, db=Depends(session)):
                         )
                         events.append({"op": "tap", "at": stamp(2)})
                 a["taps"].append(
-                    {"x": (x + r) / 2, "y": (y + b) / 2, "at": stamp(5), "hit": True}
+                    {
+                        "x": rng.uniform(x, r),
+                        "y": rng.uniform(y, b),
+                        "at": stamp(5),
+                        "hit": True,
+                    }
                 )
                 a.update(
                     choice=int(rng.randrange(100) >= data.accuracy), answered=stamp(10)

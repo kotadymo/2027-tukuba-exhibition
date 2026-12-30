@@ -22,6 +22,7 @@ const teacher = [
   ['教材・品質', Edit],
   ['推移・支援', Chart],
   ['模擬・管理', Settings],
+  ['教材分析', Chart],
 ]
 export default function StudyNav({ tab, onChange, staff = false }) {
   return (

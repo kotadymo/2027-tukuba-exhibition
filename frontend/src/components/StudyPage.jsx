@@ -29,38 +29,140 @@ export const states = {
   paused: '中断中',
   done: '完了',
 }
-export function Photo({ src, box, boxes, points = [], onPoint }) {
+export function Photo({ src, box, boxes, points = [], onPoint, heat = [] }) {
+  const [zoom, setZoom] = useState(1)
+  const pinch = useRef(null)
+  const blockClick = useRef(0)
+  const scale = (z) => setZoom(Math.min(3, Math.max(1, z)))
+  const distance = (e) =>
+    Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY,
+    )
+
   return (
-    <div
-      className="study-photo"
-      style={{ cursor: onPoint ? 'crosshair' : 'default' }}
-      onClick={(e) => {
-        if (!onPoint) return
-        const rect = e.currentTarget.getBoundingClientRect()
-        onPoint({
-          x: (e.clientX - rect.left) / rect.width,
-          y: (e.clientY - rect.top) / rect.height,
-        })
-      }}
-    >
-      <img src={src} draggable={false} alt="危険予知教材" />
-      {(boxes || (box ? [box] : [])).map(([x, y, r, b], index) => (
-        <span
-          key={index}
-          style={{
-            position: 'absolute',
-            border: '3px solid #baff51',
-            left: x * 100 + '%',
-            top: y * 100 + '%',
-            width: (r - x) * 100 + '%',
-            height: (b - y) * 100 + '%',
-          }}
-        />
-      ))}
-      {points.map((p, i) => (
-        <i key={i} style={{ left: p.x * 100 + '%', top: p.y * 100 + '%' }} />
-      ))}
-    </div>
+    <>
+      <div
+        className="photo-scroll"
+        onTouchStart={(e) => {
+          if (e.touches.length === 2)
+            pinch.current = { d: distance(e), z: zoom }
+        }}
+        onTouchMove={(e) => {
+          if (e.touches.length === 2 && pinch.current?.d)
+            scale((pinch.current.z * distance(e)) / pinch.current.d)
+        }}
+        onTouchEnd={() => {
+          if (pinch.current) blockClick.current = performance.now() + 400
+          pinch.current = null
+        }}
+        onTouchCancel={() => {
+          pinch.current = null
+        }}
+      >
+        <div style={{ width: zoom * 100 + '%' }}>
+          <div
+            className="study-photo"
+            style={{
+              width: '100%',
+              margin: 0,
+              cursor: onPoint ? 'crosshair' : 'default',
+            }}
+            onClick={(e) => {
+              if (!onPoint || performance.now() < blockClick.current) return
+              const rect = e.currentTarget.getBoundingClientRect()
+              onPoint({
+                x: (e.clientX - rect.left) / rect.width,
+                y: (e.clientY - rect.top) / rect.height,
+              })
+            }}
+          >
+            <img src={src} draggable={false} alt="危険予知教材" />
+            {heat.length > 0 && <Heat points={heat} />}
+            {(boxes || (box ? [box] : [])).map(([x, y, r, b], index) => (
+              <span
+                key={index}
+                style={{
+                  position: 'absolute',
+                  border: '3px solid #baff51',
+                  background: '#baff511a',
+                  boxShadow: 'inset 0 0 0 1px #163500',
+                  pointerEvents: 'none',
+                  left: x * 100 + '%',
+                  top: y * 100 + '%',
+                  width: (r - x) * 100 + '%',
+                  height: (b - y) * 100 + '%',
+                }}
+              />
+            ))}
+            {points.map((p, i) => (
+              <i
+                key={i}
+                style={{ left: p.x * 100 + '%', top: p.y * 100 + '%' }}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="magnify">
+        <button
+          type="button"
+          aria-label="縮小"
+          disabled={zoom <= 1}
+          onClick={() => scale(zoom - 0.5)}
+        >
+          −
+        </button>
+        <button type="button" aria-label="原寸に戻す" onClick={() => scale(1)}>
+          {Math.round(zoom * 100)}%
+        </button>
+        <button
+          type="button"
+          aria-label="拡大"
+          disabled={zoom >= 3}
+          onClick={() => scale(zoom + 0.5)}
+        >
+          ＋
+        </button>
+      </div>
+    </>
+  )
+}
+
+function Heat({ points }) {
+  const canvas = useRef(null)
+  useEffect(() => {
+    const ctx = canvas.current.getContext('2d')
+    const w = 600,
+      h = 400
+    ctx.clearRect(0, 0, w, h)
+    const bins = new Float32Array(w * h)
+    let max = 0
+    for (const { x, y } of points) {
+      const cx = Math.round(x * w),
+        cy = Math.round(y * h)
+      for (let j = Math.max(0, cy - 32); j < Math.min(h, cy + 33); j++)
+        for (let i = Math.max(0, cx - 32); i < Math.min(w, cx + 33); i++) {
+          bins[j * w + i] += Math.exp(-((i - cx) ** 2 + (j - cy) ** 2) / 220)
+          max = Math.max(max, bins[j * w + i])
+        }
+    }
+    const frame = ctx.createImageData(w, h)
+    bins.forEach((n, i) => {
+      if (!n) return
+      const v = Math.sqrt(n / max)
+      frame.data.set([255, 235 * (1 - v), 0, 230 * v], i * 4)
+    })
+    ctx.putImageData(frame, 0, 0)
+  }, [points])
+  return (
+    <canvas
+      ref={canvas}
+      width={600}
+      height={400}
+      aria-label="タップ位置の密度"
+      className="density"
+    />
   )
 }
 
@@ -150,7 +252,13 @@ function Question({ work: w, send, read, act: submit }) {
       <LinearProgress
         aria-label="課題の進み具合"
         variant="determinate"
-        value={w.review ? 100 : (100 * w.index) / w.total}
+        value={
+          w.review
+            ? answered
+              ? 100
+              : 0
+            : (100 * (w.index - (answered ? 0 : 1))) / w.total
+        }
       />
       <h3>
         {w.title}　{w.review ? '復習' : w.index + ' / ' + w.total + ' 問'}
@@ -179,7 +287,7 @@ function Question({ work: w, send, read, act: submit }) {
         read={read}
         path={'/work/' + w.id + '/image/' + w.item}
         boxes={w.boxes}
-        points={point ? [point] : []}
+        points={report ? (point ? [point] : []) : w.marker ? [w.marker] : []}
         onPoint={report ? setPoint : w.choices ? null : (p) => act(w, 'tap', p)}
       />
       {report ? (
@@ -236,7 +344,8 @@ function Question({ work: w, send, read, act: submit }) {
                 key={i}
                 onClick={() => act(w, 'reason', { choice: i })}
               >
-                {s}
+                <b aria-hidden="true">{i ? 'B' : 'A'}</b>
+                <span>{s}</span>
               </button>
             ))
           )}
@@ -250,16 +359,21 @@ function Question({ work: w, send, read, act: submit }) {
 
 function Student({ data, send, read }) {
   const [tab, setTab] = useState(0)
-  const pending = data.works.filter((w) => w.status !== 'done')
-  const completed = data.works.filter((w) => w.status === 'done')
-  const shown = [pending, completed.filter((w) => w.reviews.length), completed][
-    tab
-  ]
+  const pending = data.works
+    .filter((w) => !w.completed)
+    .sort((a, b) => Date.parse(a.due) - Date.parse(b.due))
+  const completed = data.works.filter((w) => w.completed)
+  const shown = [
+    pending,
+    completed.filter((w) => w.status !== 'done' || w.reviews.length),
+    completed,
+  ][tab]
   const [current, setCurrent] = useState(null)
   const work = data.works.find((w) => w.id === current && w.status === 'active')
   const act = async (w, op, extra = {}) => {
     if (await send('/work/' + w.id, { version: w.version, op, ...extra })) {
       setCurrent(w.id)
+      if (op === 'pause' && w.review) setTab(1)
       if (['start', 'resume', 'review', 'next', 'pause'].includes(op))
         window.scrollTo(0, 0)
       return true
@@ -338,6 +452,13 @@ function Student({ data, send, read }) {
               <input name="when" aria-label="開始予定" type="datetime-local" />
               <button>計画を保存</button>
             </form>
+            {data.plans.map((p, i) => (
+              <p key={i}>
+                {date(p.at)}　
+                {data.works.find((w) => w.id === p.work)?.title || '共通'} ／{' '}
+                {p.body} {p.scheduled && '予定 ' + date(p.scheduled)}
+              </p>
+            ))}
           </details>
         )}
         {!shown.length && (
@@ -361,9 +482,13 @@ function Student({ data, send, read }) {
             <section key={w.id}>
               <Chip
                 size="small"
-                color={w.status === 'done' ? 'success' : 'primary'}
+                color={w.completed ? 'success' : 'primary'}
                 variant="outlined"
-                label={states[w.status]}
+                label={
+                  w.completed && w.status !== 'done'
+                    ? '提出済み・復習' + states[w.status]
+                    : states[w.status]
+                }
               />
               <h3>
                 {w.title}　
@@ -376,6 +501,14 @@ function Student({ data, send, read }) {
               <p>
                 期限 {date(w.due)} ／ 全{w.total}問
               </p>
+              {!w.completed && Date.parse(w.due) < Date.now() && (
+                <Chip color="warning" label="⚠ 期限超過" />
+              )}
+              {data.plans.find((p) => p.work === w.id)?.scheduled && (
+                <p>
+                  予定 {date(data.plans.find((p) => p.work === w.id).scheduled)}
+                </p>
+              )}
               {w.options?.length > 1 && (
                 <details>
                   <summary>最初に解く問題を選ぶ</summary>
@@ -389,22 +522,24 @@ function Student({ data, send, read }) {
                   ))}
                 </details>
               )}
-              {w.status === 'done' ? (
+              {w.completed && (
                 <>
                   <p>
                     初回の箇所正解 {w.first} / {w.total}　理由正解 {w.score} /{' '}
                     {w.total}
                   </p>
-                  {w.reviews.map((item) => (
-                    <button
-                      key={item}
-                      onClick={() => act(w, 'review', { item })}
-                    >
-                      教材 #{item} を復習
-                    </button>
-                  ))}
+                  {w.status === 'done' &&
+                    w.reviews.map((item) => (
+                      <button
+                        key={item}
+                        onClick={() => act(w, 'review', { item })}
+                      >
+                        教材 #{item} を復習
+                      </button>
+                    ))}
                 </>
-              ) : (
+              )}
+              {w.status !== 'done' && (
                 <button
                   className="go"
                   onClick={() =>
@@ -413,7 +548,11 @@ function Student({ data, send, read }) {
                       : act(w, w.status === 'new' ? 'start' : 'resume')
                   }
                 >
-                  {w.status === 'new' ? '開始' : '続きから'}
+                  {w.completed
+                    ? '復習を再開'
+                    : w.status === 'new'
+                      ? '開始'
+                      : '続きから'}
                 </button>
               )}
             </section>

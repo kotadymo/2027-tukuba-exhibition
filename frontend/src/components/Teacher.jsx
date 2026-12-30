@@ -1,3 +1,4 @@
+import { ClassSummary, Quality } from './Insights.jsx'
 import StudyNav from './StudyNav.jsx'
 import { LinearProgress, Chip } from '@mui/material'
 import { useState } from 'react'
@@ -156,9 +157,28 @@ function Overview({ data, send, read }) {
   const [limit, setLimit] = useState(2)
   const [hours, setHours] = useState(24)
   const [retry, setRetry] = useState(false)
-  const task = data.tasks.find((t) => t.id === taskId) || data.tasks[0]
+  const [selectedGroup, choose] = useState(null)
+  const group = data.roster.some((u) => u.group === selectedGroup)
+    ? selectedGroup
+    : data.tasks.find((t) => !t.simulated)?.group || data.roster[0]?.group || ''
+  const tasks = data.tasks.filter((t) => t.group === group)
+  const task = tasks.find((t) => t.id === taskId) || tasks[0]
+  const summary = (
+    <ClassSummary
+      group={group}
+      choose={choose}
+      selectTask={setTask}
+      read={read}
+      data={data}
+    />
+  )
   if (!task)
-    return <p>「教材確認」で承認後、「登録・配信」で課題を作成してください。</p>
+    return (
+      <>
+        {summary}
+        <p>「教材確認」で承認後、「登録・配信」で課題を作成してください。</p>
+      </>
+    )
   const roster = new Map(data.roster.map((u) => [u.id, u]))
   const works = data.works.filter((w) => w.task === task.id)
   const rows = works.flatMap((w) => w.answers.filter((a) => !a.review))
@@ -171,6 +191,7 @@ function Overview({ data, send, read }) {
     }
     return [
       !w.completed && Date.parse(task.due) < Date.now() ? '期限超過' : '',
+      !w.completed &&
       w.status === 'paused' &&
       Date.now() - Date.parse(w.history.at(-1).at) >= hours * 3600000
         ? '中断長期化'
@@ -184,12 +205,14 @@ function Overview({ data, send, read }) {
   }
   return (
     <>
+      {summary}
+      <h3>課題ごとの状況</h3>
       <select
         aria-label="課題"
         value={task.id}
         onChange={(e) => setTask(+e.target.value)}
       >
-        {data.tasks.map((t) => (
+        {tasks.map((t) => (
           <option key={t.id} value={t.id}>
             #{t.id} {t.group} ／ {t.title}
           </option>
@@ -399,11 +422,19 @@ function Overview({ data, send, read }) {
 export default function Teacher(props) {
   const { data, send, read } = props
   const [tab, setTab] = useState(0)
+  const [root, setRoot] = useState(null)
   const reports = data.notes.filter((n) => n.item)
   return (
     <>
       <div className="staff-layout">
-        <StudyNav staff tab={tab} onChange={setTab} />
+        <StudyNav
+          staff
+          tab={tab}
+          onChange={(i) => {
+            setRoot(null)
+            setTab(i)
+          }}
+        />
         <div className="staff-main" key={tab}>
           <h2>
             {
@@ -415,6 +446,7 @@ export default function Teacher(props) {
                 '教材・品質',
                 '推移・支援',
                 '模擬・管理',
+                '教材分析',
               ][tab]
             }
           </h2>
@@ -431,7 +463,17 @@ export default function Teacher(props) {
           )}
           {tab === 0 && <Overview {...props} />}
           {tab === 1 && <Candidates {...props} />}
-          {tab === 4 && <Library {...props} />}
+          {tab === 4 && <Library {...props} root={root} />}
+          {tab === 7 && (
+            <Quality
+              {...props}
+              openMaterial={(id) => {
+                setRoot(id)
+                setTab(4)
+                window.scrollTo(0, 0)
+              }}
+            />
+          )}
           {tab === 5 && <Analysis data={data} />}
           {tab === 6 && <Simulation {...props} />}
           {tab === 2 && <Assign {...props} />}

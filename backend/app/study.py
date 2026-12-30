@@ -148,6 +148,14 @@ def missed(a):
     )
 
 
+def mastered(answers):
+    return {
+        a.get("source")
+        for a in answers
+        if a["review"] and a["choice"] is not None and not missed(a)
+    }
+
+
 def advance(db, work, action):
     task = db.get(Task, work.task)
     at = now()
@@ -188,7 +196,9 @@ def advance(db, work, action):
             ),
             None,
         )
-        check(original, "復習対象ではありません")
+        check(
+            original and action.item not in mastered(answers), "復習対象ではありません"
+        )
         # Use only teacher-approved images. Prefer a different, unseen frame.
         frame = db.get(Material, original["item"]).question["frame"]
         pool = db.scalars(
@@ -284,10 +294,15 @@ def view(db, w):
         "purpose": purpose,
         "due": t.due,
         "status": w.status,
+        "completed": w.completed,
         "version": w.version,
         "total": len(t.items),
         "index": len(main),
-        "reviews": [a["item"] for a in main if purpose == "learn" and missed(a)],
+        "reviews": [
+            a["item"]
+            for a in main
+            if purpose == "learn" and missed(a) and a["item"] not in mastered(w.answers)
+        ],
         "score": sum(a["choice"] == a["correct"] for a in main),
         "first": sum(bool(a["taps"] and a["taps"][0]["hit"]) for a in main),
     }
@@ -303,6 +318,8 @@ def view(db, w):
     result.update(
         item=a["item"], review=a["review"], tries=len(a["taps"]), hint=a.get("hint")
     )
+    if a["taps"]:
+        result["marker"] = {k: a["taps"][-1][k] for k in ("x", "y")}
     if a["taps"] and (purpose in ("pre", "post") or a["taps"][-1]["hit"]):
         choices = [q["correct_reason"], q["wrong_reason"]]
         if a["correct"]:

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">
+<rect width="800" height="450" fill="#dfedf3"/>
+<path fill="#9eafbe" d="M0 195H800V450H0z"/>
+<path fill="#c0cdd7" stroke="#fff4af" stroke-width="9" d="M340 196H460L576 459H224z"/>
+<g stroke="#48657a" stroke-width="7" fill="#b7dbef">
+<path d="M35 32H256V141H35zM145 32V141M35 83H256"/>
+<path d="M544 32H765V141H544zM654 32V141M544 83H765"/>
+<path fill="#8297a8" d="M345 27H455V195H345z"/></g>
+<circle cx="434" cy="116" r="6" fill="#253f53"/>
+<g id="bench">
+<path stroke="#354c63" stroke-width="21" d="M45 228V378M236 228V378M105 171V270M261 171V270"/>
+<path fill="#cd9253" d="M0 213H279V245H0z"/>
+<path fill="#f5c98b" d="M0 145H300L279 213H0z"/>
+<rect x="53" y="115" width="125" height="68" rx="7" fill="#32759d"/>
+<path stroke="#264e6d" fill="none" stroke-width="10" d="M90 115V96H141V115M53 140H178"/>
+<rect x="105" y="132" width="19" height="20" fill="#f5c98b"/>
+</g>
+<use href="#bench" transform="translate(800) scale(-1 1)"/>
+<ellipse cx="412" cy="352" rx="106" ry="19" fill="#60768a" opacity=".36"/>
+<path fill="#bf7842" d="M336 273H451V354H336z"/>
+<path fill="#8f512c" d="M451 273L484 246V323L451 354z"/>
+<path fill="#efba78" d="M336 273L369 246H484L451 273z"/>
+<path fill="#fee0a8" d="M380 273L413 246H438L405 273V306H380z"/>
+<path fill="#fff" d="M350 310H389V335H350z"/>
+</svg>

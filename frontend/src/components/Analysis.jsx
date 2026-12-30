@@ -271,6 +271,24 @@ export function Simulation({ data, send }) {
     <>
       <section>
         <h3>模擬クラスを生成</h3>
+        <button
+          className="go"
+          onClick={() =>
+            send('/teacher/simulate', {
+              seed: 2027,
+              count: 35,
+              days: 30,
+              tasks: 10,
+              missing: 10,
+              pause: 15,
+              accuracy: 75,
+            })
+          }
+          disabled={data.simulations.some((s) => s.seed === 2027)}
+        >
+          展示用の模擬クラスを準備（35人・10課題）
+        </button>
+        <p>「教材分析」で模擬#2027を選択すると、合成した回答を確認できます。</p>
         <p>
           承認済み学習用画像を使います。模擬クラスは「模擬#」で区別し、CSVの
           simulated に記録します。

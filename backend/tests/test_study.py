@@ -323,3 +323,49 @@ class StudyTests(unittest.TestCase):
             )
             self.assertEqual(len(rows), 35)
             self.assertTrue(all(r["reason_attempts"] == "0" for r in rows))
+
+    def test_review_mastery_and_plans(self):
+        roster = self.prepare()
+        code = roster[0]["code"]
+        self.call(
+            "plan",
+            {"body": "予定1", "work": 1, "scheduled": "2030-01-01T00:00:00Z"},
+            code,
+        )
+        self.assertEqual(len(self.call("me", key=code)["plans"]), 1)
+        self.assertEqual(self.call("me", key=roster[1]["code"])["plans"], [])
+
+        def act(v, op, **x):
+            return self.call("work/1", dict(version=v, op=op, **x), code)
+
+        act(1, "start")
+        act(2, "tap", x=0, y=0)
+        act(3, "tap", x=0.3, y=0.25)
+        act(4, "reason", choice=0)
+        done = act(5, "next")
+        act(6, "review", item=1)
+        self.assertEqual(act(7, "pause")["completed"], done["completed"])
+        act(8, "resume")
+        q = act(9, "tap", x=0.3, y=0.25)
+        self.assertEqual(q["marker"], {"x": 0.3, "y": 0.25})
+        act(10, "reason", choice=1 - q["choices"].index("工具の色が明るいため"))
+        result = act(11, "next")
+        self.assertEqual(result["reviews"], [])
+        self.assertEqual(result["completed"], done["completed"])
+        self.assertEqual(result["first"], 0)
+        self.call("work/1", dict(version=12, op="review", item=1), code, 422)
+
+    def test_batch_exclusion(self):
+        items = [
+            dict(source=c["source"], excluded="重複")
+            for c in self.call("teacher/candidates")["items"]
+        ]
+        self.call("teacher/exclude-batch", dict(items=[items[0], items[0]]), status=422)
+        self.call(
+            "teacher/exclude-batch",
+            dict(items=[items[0], dict(items[1], excluded="")]),
+            status=422,
+        )
+        self.assertEqual(self.call("teacher/candidates")["raw"], 3)
+        self.assertEqual(self.call("teacher/exclude-batch", dict(items=items[:2])), 2)
+        self.assertEqual(self.call("teacher/candidates")["raw"], 1)
