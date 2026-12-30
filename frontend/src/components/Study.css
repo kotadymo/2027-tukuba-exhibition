@@ -118,3 +118,48 @@
 .study .cards section {
   margin: 4px 0;
 }
+.study progress {
+  accent-color: var(--accent);
+  width: min(220px, 45%);
+}
+.study .study-photo img {
+  width: min(100%, 720px);
+  height: auto;
+  max-height: none;
+}
+.study .study-photo {
+  width: min(100%, 720px);
+}
+.study small {
+  display: block;
+  color: var(--muted-2);
+}
+.study input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+}
+.study button {
+  min-height: 44px;
+}
+@media (max-width: 700px) {
+  .study section,
+  .study details {
+    padding: 10px;
+  }
+  .study {
+    padding: 4px;
+  }
+  .study .study-bar {
+    position: static;
+  }
+  .study nav {
+    gap: 4px;
+  }
+  .study button {
+    font-size: 14px;
+  }
+  .study form label {
+    max-width: 100%;
+  }
+}

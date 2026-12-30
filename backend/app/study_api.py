@@ -13,12 +13,11 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
-from .database import AlertEvent, AlertFrame
-from .education import _candidate_from_row, _candidate_query, render_quiz_image
 from .study import (
     Learner,
     Material,
     Note,
+    PlanEntry,
     Task,
     Work,
     advance,
@@ -30,6 +29,10 @@ from .study import (
     teacher,
     view,
 )
+from .study_demo import Simulation
+from .study_demo import router as demo_router
+from .study_materials import Purpose
+from .study_materials import router as materials_router
 
 router = APIRouter(prefix="/api/study")
 admin = APIRouter(prefix="/teacher", dependencies=[Depends(teacher)])
@@ -44,12 +47,8 @@ class Roster(Input):
     names: list[str] = Field(min_length=1, max_length=200)
 
 
-class Review(Input):
-    source: str
-    excluded: str = Field(default="", max_length=120)
-
-
 class Assignment(Input):
+    purpose: Purpose = "learn"
     group: str
     title: str = Field(min_length=1, max_length=100)
     due: AwareDatetime
@@ -57,6 +56,8 @@ class Assignment(Input):
 
 
 class Action(Input):
+    visible: float | None = Field(default=None, ge=0, le=86400)
+    engaged: float | None = Field(default=None, ge=0, le=86400)
     op: Literal["start", "pause", "resume", "tap", "reason", "next", "review"]
     version: int
     x: float | None = Field(default=None, ge=0, le=1)
@@ -67,6 +68,11 @@ class Action(Input):
 
 class Text(Input):
     body: str = Field(min_length=1, max_length=300)
+
+
+class Plan(Text):
+    work: int | None = None
+    scheduled: AwareDatetime | None = None
 
 
 class Report(Text):
@@ -85,96 +91,49 @@ def commit(db):
 
 @admin.post("/roster")
 def register(data: Roster, db=Depends(session)):
+    check(not data.group.startswith("模擬#"), "模擬用の予約名です")
     for name in data.names:
         check(0 < len(name) <= 40, "匿名IDを確認してください")
         db.add(Learner(group=data.group, name=name))
     commit(db)
 
 
-def source_key(row):
-    return f"{row.event_id}/{row.created_at.isoformat()}"
-
-
-def candidate(db, row):
-    q = _candidate_from_row(row)
-    if not q:
-        return None
-    q["frame"] = (
-        f"{row.frame_id}/{db.scalar(select(AlertFrame.captured_at).where(AlertFrame.id == row.frame_id)).isoformat()}"
-    )
-    return q
-
-
-@admin.get("/candidates")
-def candidates(before: int | None = None, db=Depends(session)):
-    query = _candidate_query()
-    if before is not None:
-        query = query.where(AlertEvent.id < before)
-    rows = db.execute(
-        query.order_by(None).order_by(AlertEvent.id.desc()).limit(20)
-    ).all()
-    reviewed = set(
-        db.scalars(
-            select(Material.source).where(
-                Material.source.in_([source_key(r) for r in rows])
-            )
-        )
-    )
-    items = []
-    for r in rows:
-        if source_key(r) in reviewed:
-            continue
-        q = candidate(db, r)
-        if q:
-            items.append(
-                {
-                    "id": r.event_id,
-                    "source": source_key(r),
-                    "reason": q["correct_reason"],
-                    "wrong": q["wrong_reason"],
-                    "box": target(q),
-                    "explanation": q["explanation"],
-                }
-            )
-    return {"items": items, "before": rows[-1].event_id if len(rows) == 20 else None}
-
-
-@admin.post("/candidates/{eid}")
-def approve(eid: int, data: Review, db=Depends(session)):
-    row = db.execute(_candidate_query().where(AlertEvent.id == eid)).first()
-    check(row and source_key(row) == data.source, "候補が変更されました", 409)
-    q = candidate(db, row)
-    check(q, "教材化できない画像です")
-    try:
-        image = None if data.excluded else render_quiz_image(db, eid)
-    except (LookupError, ValueError):
-        check(False, "画像を読み込めません")
-    m = Material(
-        source=data.source,
-        question=q,
-        image=image,
-        reason=q["hazard_reason_id"],
-        excluded=data.excluded,
-    )
-    db.add(m)
-    commit(db)
-    return m.id
-
-
 @admin.post("/tasks")
 def assign(data: Assignment, db=Depends(session)):
+    check(not db.get(Simulation, data.group), "模擬クラスに配信できません")
     users = db.scalars(
         select(Learner).where(Learner.group == data.group).order_by(Learner.id)
     ).all()
     check(users, "対象クラスに生徒がいません")
     check(data.due.timestamp() > time.time(), "期限は未来に設定してください")
     materials = [db.get(Material, i) for i in data.items]
-    check(all(m and not m.excluded for m in materials), "未承認の教材です")
+    check(data.purpose in ("learn", "pre", "post"), "配信用途を確認してください")
+    check(
+        all(
+            m
+            and not m.question.get("archived")
+            and m.question.get("purpose", "learn") == data.purpose
+            and not m.excluded
+            for m in materials
+        ),
+        "未承認の教材です",
+    )
     check(
         len({m.reason for m in materials}) == len(materials)
         and len({m.question["frame"] for m in materials}) == len(materials),
         "同じ危険理由・画像は一度だけ選んでください",
     )
+    if data.purpose in ("pre", "post"):
+        prior_ids = {
+            mid
+            for items in db.scalars(select(Task.items).where(Task.group == data.group))
+            for mid in items
+        }
+        roots = {db.get(Material, mid).question.get("root", mid) for mid in prior_ids}
+        check(
+            all(m.question.get("root", m.id) not in roots for m in materials),
+            "同じクラスに配信済みの評価教材です",
+        )
     task = Task(
         group=data.group, title=data.title, due=data.due.isoformat(), items=data.items
     )
@@ -189,6 +148,7 @@ def assign(data: Assignment, db=Depends(session)):
 def mine(user=Depends(learner), db=Depends(session)):
     return {
         "name": user.name,
+        "group": user.group,
         "plan": user.plan,
         "works": [
             view(db, w)
@@ -200,8 +160,21 @@ def mine(user=Depends(learner), db=Depends(session)):
 
 
 @router.post("/plan")
-def plan(data: Text, user=Depends(learner), db=Depends(session)):
+def plan(data: Plan, user=Depends(learner), db=Depends(session)):
+    if data.work is not None:
+        check(
+            owned(db, user, data.work).status == "new" and data.scheduled,
+            "未開始の課題と予定日時を選択してください",
+        )
     user.plan = data.body
+    db.add(
+        PlanEntry(
+            learner=user.id,
+            body=data.body,
+            work=data.work,
+            scheduled=data.scheduled.isoformat() if data.scheduled else None,
+        )
+    )
     commit(db)
 
 
@@ -209,6 +182,7 @@ def plan(data: Text, user=Depends(learner), db=Depends(session)):
 def action(wid: int, data: Action, user=Depends(learner), db=Depends(session)):
     w = owned(db, user, wid)
     check(w.version == data.version, "回答は更新済みです。再読み込みしてください", 409)
+    check((data.engaged or 0) <= (data.visible or 0), "計測値が不正です")
     advance(db, w, data)
     commit(db)
     return view(db, w)
@@ -247,7 +221,7 @@ def decide(nid: int, decision: Literal["KYT候補", "除外"], db=Depends(sessio
 @admin.get("/image/{mid}")
 def image(mid: int, db=Depends(session)):
     m = db.get(Material, mid)
-    check(m and not m.excluded, "教材がありません", 404)
+    check(m and m.image, "教材がありません", 404)
     return base64.b64encode(m.image).decode()
 
 
@@ -265,7 +239,27 @@ def work_row(w):
 
 @admin.get("/dashboard")
 def dashboard(db=Depends(session)):
+    simulated = {
+        w.id
+        for w in db.scalars(
+            select(Work)
+            .join(Learner, Work.learner == Learner.id)
+            .where(Learner.group.startswith("模擬#"))
+        )
+    }
     return {
+        "simulations": [json.loads(s.config) for s in db.scalars(select(Simulation))],
+        "plans": [
+            {
+                "learner": p.learner,
+                "simulated": db.get(Learner, p.learner).group.startswith("模擬#"),
+                "body": p.body,
+                "at": p.at,
+                "scheduled": p.scheduled,
+                "work": p.work,
+            }
+            for p in db.scalars(select(PlanEntry).order_by(PlanEntry.id.desc()))
+        ],
         "roster": [
             {
                 "id": u.id,
@@ -285,6 +279,15 @@ def dashboard(db=Depends(session)):
                 "excluded": m.excluded,
                 "reviewed": m.reviewed,
                 "box": target(m.question),
+                "boxes": m.question.get("boxes", [target(m.question)]),
+                "wrong": m.question["wrong_reason"],
+                "explanation": m.question["explanation"],
+                "purpose": m.question.get("purpose", "learn"),
+                "capture": m.question.get("capture"),
+                "revision": m.question.get("revision", 1),
+                "archived": m.question.get("archived", False),
+                "members": len(m.question.get("members", [m.source])),
+                "seconds": m.question.get("seconds"),
             }
             for m in db.scalars(select(Material).order_by(Material.id.desc()))
         ],
@@ -293,6 +296,7 @@ def dashboard(db=Depends(session)):
                 "id": t.id,
                 "title": t.title,
                 "group": t.group,
+                "simulated": t.group.startswith("模擬#"),
                 "due": t.due,
                 "assigned": t.assigned,
                 "items": t.items,
@@ -304,6 +308,7 @@ def dashboard(db=Depends(session)):
             {
                 "id": n.id,
                 "work": n.work,
+                "simulated": n.work in simulated,
                 "item": n.material,
                 "x": n.x,
                 "y": n.y,
@@ -363,6 +368,14 @@ def export(db=Depends(session)):
             "taps",
             "events",
             "notes",
+            "purpose",
+            "revision",
+            "elapsed_seconds",
+            "visible_seconds",
+            "active_estimate_seconds",
+            "location_seconds",
+            "reason_seconds",
+            "simulated",
         ]
     )
 
@@ -372,11 +385,20 @@ def export(db=Depends(session)):
     data = dashboard(db)
     users = {u["id"]: u for u in data["roster"]}
     tasks = {t["id"]: t for t in data["tasks"]}
+    materials = {m["id"]: m for m in data["materials"]}
     for w in data["works"]:
         u, t = users[w["learner"]], tasks[w["task"]]
         notes = [n for n in data["notes"] if n["work"] == w["id"]]
         for a in w["answers"] or [{}]:
             taps = a.get("taps", [])
+            m = materials[a.get("item", t["items"][0])]
+            total = elapsed(a, [])
+            loc = (
+                elapsed({**a, "answered": taps[-1]["at"]}, w["history"])
+                if taps and (taps[-1]["hit"] or m["purpose"] in ("pre", "post"))
+                else None
+            )
+            net = elapsed(a, w["history"])
             writer.writerow(
                 [
                     w["id"],
@@ -403,6 +425,16 @@ def export(db=Depends(session)):
                     json.dumps(taps),
                     json.dumps(w["history"]),
                     json.dumps(notes, ensure_ascii=False),
+                    m["purpose"],
+                    m["revision"],
+                    total,
+                    a.get("visible"),
+                    a.get("engaged"),
+                    loc,
+                    round(net - loc, 3)
+                    if net is not None and loc is not None
+                    else None,
+                    u["group"].startswith("模擬#"),
                 ]
             )
     return Response(out.getvalue().encode("utf-8-sig"), media_type="text/csv")
@@ -415,7 +447,11 @@ def kyt_export(db=Depends(session)):
     images = set()
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
         for note in db.scalars(
-            select(Note).where(Note.decision == "KYT候補").order_by(Note.id)
+            select(Note)
+            .join(Work, Note.work == Work.id)
+            .join(Learner, Work.learner == Learner.id)
+            .where(Note.decision == "KYT候補", ~Learner.group.startswith("模擬#"))
+            .order_by(Note.id)
         ):
             m = db.get(Material, note.material)
             path = f"material-{m.id}.jpg"
@@ -438,4 +474,68 @@ def kyt_export(db=Depends(session)):
     return Response(output.getvalue(), media_type="application/zip")
 
 
+@admin.get("/analysis.zip")
+def analysis_export(db=Depends(session)):
+    data = dashboard(db)
+    out = io.BytesIO()
+    tasks = {t["id"]: t for t in data["tasks"]}
+    users = {u["id"]: u for u in data["roster"]}
+    items = {m["id"]: m for m in data["materials"]}
+    summaries = []
+    for w in data["works"]:
+        t = tasks[w["task"]]
+        u = users[w["learner"]]
+        answers = [a for a in w["answers"] if not a["review"]]
+        summaries.append(
+            {
+                "work": w["id"],
+                "task": t["id"],
+                "group": u["group"],
+                "learner": u["name"],
+                "simulated": u["group"].startswith("模擬#"),
+                "purpose": items[t["items"][0]]["purpose"],
+                "assigned": t["assigned"],
+                "due": t["due"],
+                "completed": w["completed"],
+                "status": "done" if w["completed"] else w["status"],
+                "questions": len(t["items"]),
+                "first_attempts": sum(bool(a["taps"]) for a in answers),
+                "first_hits": sum(
+                    bool(a["taps"] and a["taps"][0]["hit"]) for a in answers
+                ),
+                "reason_attempts": sum(a["choice"] is not None for a in answers),
+                "reason_hits": sum(a["choice"] == a["correct"] for a in answers),
+                "reviews": len(w["answers"]) - len(answers),
+            }
+        )
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("attempts.csv", export(db).body)
+        for name, rows in [
+            ("work", summaries),
+            ("materials", data["materials"]),
+            ("notes", data["notes"]),
+            ("plans", data["plans"]),
+            ("tasks", data["tasks"]),
+            ("simulation", data["simulations"]),
+        ]:
+            buf = io.StringIO()
+            writer = csv.writer(buf)
+            if rows:
+                writer.writerow(rows[0].keys())
+            for row in rows:
+                writer.writerow(
+                    [
+                        "'" + v
+                        if isinstance(v, str)
+                        and v.lstrip().startswith(("=", "+", "-", "@"))
+                        else v
+                        for v in row.values()
+                    ]
+                )
+            z.writestr(name + ".csv", buf.getvalue().encode("utf-8-sig"))
+    return Response(out.getvalue(), media_type="application/zip")
+
+
+router.include_router(materials_router)
+router.include_router(demo_router)
 router.include_router(admin)

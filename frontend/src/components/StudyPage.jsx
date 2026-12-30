@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { apiRequest, apiResourceUrl } from '../services/api.js'
 import Teacher from './Teacher.jsx'
 import './Study.css'
@@ -10,8 +10,7 @@ export const states = {
   paused: '中断中',
   done: '完了',
 }
-export function Photo({ src, box, points = [], onPoint }) {
-  const [x, y, r, b] = box || []
+export function Photo({ src, box, boxes, points = [], onPoint }) {
   return (
     <div
       className="study-photo"
@@ -26,8 +25,9 @@ export function Photo({ src, box, points = [], onPoint }) {
       }}
     >
       <img src={src} draggable={false} alt="危険予知教材" />
-      {box && (
+      {(boxes || (box ? [box] : [])).map(([x, y, r, b], index) => (
         <span
+          key={index}
           style={{
             position: 'absolute',
             border: '3px solid #baff51',
@@ -37,7 +37,7 @@ export function Photo({ src, box, points = [], onPoint }) {
             height: (b - y) * 100 + '%',
           }}
         />
-      )}
+      ))}
       {points.map((p, i) => (
         <i key={i} style={{ left: p.x * 100 + '%', top: p.y * 100 + '%' }} />
       ))}
@@ -70,10 +70,60 @@ export function Snapshot({ read, path, ...props }) {
   )
 }
 
-function Question({ work: w, send, read, act }) {
+function Question({ work: w, send, read, act: submit }) {
+  const clock = useRef({ visible: 0, engaged: 0 })
+  useEffect(() => {
+    let tick = performance.now(),
+      last = tick,
+      shown = !document.hidden
+    function count() {
+      const time = performance.now()
+      const delta = Math.min(time - tick, 2000)
+      if (shown) {
+        clock.current.visible += delta
+        clock.current.engaged += Math.max(
+          0,
+          Math.min(delta, last + 60000 - tick),
+        )
+      }
+      shown = !document.hidden
+      tick = time
+    }
+    function activity() {
+      count()
+      last = performance.now()
+    }
+    clock.current.count = count
+    const timer = setInterval(count, 1000)
+    document.addEventListener('visibilitychange', count)
+    window.addEventListener('pointerdown', activity)
+    window.addEventListener('keydown', activity)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', count)
+      window.removeEventListener('pointerdown', activity)
+      window.removeEventListener('keydown', activity)
+    }
+  }, [])
+  async function act(work, op, extra = {}) {
+    const c = clock.current
+    c.count()
+    const visible = c.visible,
+      engaged = c.engaged
+    if (
+      await submit(work, op, {
+        ...extra,
+        visible: visible / 1000,
+        engaged: engaged / 1000,
+      })
+    ) {
+      c.visible -= visible
+      c.engaged -= engaged
+    }
+  }
   const [report, setReport] = useState(false)
   const [point, setPoint] = useState(null)
-  const answered = w.correct !== undefined
+  const answered = w.recorded || w.correct !== undefined
   return (
     <section>
       <h3>
@@ -84,9 +134,11 @@ function Question({ work: w, send, read, act }) {
         {report
           ? 'ほかの危険箇所を選択'
           : answered
-            ? w.choice === w.correct
-              ? '理由は正解です'
-              : '理由を確認しましょう'
+            ? w.recorded
+              ? '回答を記録しました'
+              : w.choice === w.correct
+                ? '理由は正解です'
+                : '理由を確認しましょう'
             : w.choices
               ? 'なぜ危険ですか？'
               : w.tries
@@ -97,7 +149,7 @@ function Question({ work: w, send, read, act }) {
         key={w.item}
         read={read}
         path={'/work/' + w.id + '/image/' + w.item}
-        box={w.box}
+        boxes={w.boxes}
         points={point ? [point] : []}
         onPoint={report ? setPoint : w.choices ? null : (p) => act(w, 'tap', p)}
       />
@@ -138,8 +190,12 @@ function Question({ work: w, send, read, act }) {
         <>
           {answered ? (
             <>
-              <p>正しい理由　{w.choices[w.correct]}</p>
-              <p>{w.explanation}</p>
+              {!w.recorded && (
+                <>
+                  <p>正しい理由　{w.choices[w.correct]}</p>
+                  <p>{w.explanation}</p>
+                </>
+              )}
               <button className="go" onClick={() => act(w, 'next')}>
                 {w.review || w.index === w.total ? '完了する' : '次の問題'}
               </button>
@@ -163,20 +219,37 @@ function Student({ data, send, read }) {
   const [current, setCurrent] = useState(null)
   const work = data.works.find((w) => w.id === current && w.status === 'active')
   const act = async (w, op, extra = {}) => {
-    if (await send('/work/' + w.id, { version: w.version, op, ...extra }))
+    if (await send('/work/' + w.id, { version: w.version, op, ...extra })) {
       setCurrent(w.id)
+      return true
+    }
+    return false
   }
   if (work)
     return (
-      <Question key={work.id} work={work} send={send} read={read} act={act} />
+      <Question
+        key={work.id + '-' + work.item + '-' + work.review}
+        work={work}
+        send={send}
+        read={read}
+        act={act}
+      />
     )
   return (
     <>
-      <h2>{data.name} さんの課題</h2>
+      <h2>
+        {data.group} ／ {data.name} さんの課題
+      </h2>
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          send('/plan', { body: e.target.plan.value })
+          send('/plan', {
+            body: e.target.plan.value,
+            work: +e.target.task.value || null,
+            scheduled: e.target.when.value
+              ? new Date(e.target.when.value).toISOString()
+              : null,
+          })
         }}
       >
         <label>
@@ -189,17 +262,43 @@ function Student({ data, send, read }) {
             placeholder="夕食後に3問解く"
           />
         </label>
+        <select name="task">
+          <option value="">共通計画</option>
+          {data.works
+            .filter((w) => w.status === 'new')
+            .map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.title}
+              </option>
+            ))}
+        </select>
+        <input name="when" aria-label="開始予定" type="datetime-local" />
         <button>計画を保存</button>
       </form>
       {!data.works.length && <p>配信された課題はありません。</p>}
       {data.works.map((w) => (
         <section key={w.id}>
           <h3>
-            {w.title}　{states[w.status]}
+            {w.title}　{states[w.status]}{' '}
+            {w.purpose === 'pre'
+              ? '事前評価'
+              : w.purpose === 'post'
+                ? '事後評価'
+                : ''}
           </h3>
           <p>
             期限 {date(w.due)} ／ 全{w.total}問
           </p>
+          {w.options?.length > 1 && (
+            <details>
+              <summary>最初に解く問題を選ぶ</summary>
+              {w.options.map((item) => (
+                <button key={item} onClick={() => act(w, 'start', { item })}>
+                  教材 #{item}
+                </button>
+              ))}
+            </details>
+          )}
           {w.status === 'done' ? (
             <>
               <p>
@@ -230,7 +329,39 @@ function Student({ data, send, read }) {
   )
 }
 
-export default function StudyPage() {
+const studentAccount = (key) => {
+  const headers = { Authorization: 'Bearer ' + key }
+  return {
+    teacher: false,
+    headers,
+    read: (path) => apiRequest('/study' + path, { headers }),
+  }
+}
+export default function StudyPage({ standalone }) {
+  useEffect(() => {
+    if (standalone !== 'student') return
+    const key = sessionStorage.getItem('study-code')
+    if (!key) return
+    let live = true
+    const a = studentAccount(key)
+    setBusy(true)
+    a.read('/me')
+      .then((d) => {
+        if (live) {
+          setData(d)
+          setAccount(a)
+        }
+      })
+      .catch(() => {
+        if (live) sessionStorage.removeItem('study-code')
+      })
+      .finally(() => {
+        if (live) setBusy(false)
+      })
+    return () => {
+      live = false
+    }
+  }, [standalone])
   const [account, setAccount] = useState(null)
   const [data, setData] = useState(null)
   const [message, setMessage] = useState('')
@@ -263,6 +394,8 @@ export default function StudyPage() {
     }
     run(async () => {
       await load(a)
+      if (standalone === 'student' && form.remember?.checked)
+        sessionStorage.setItem('study-code', form.keycode.value.trim())
       setAccount(a)
     })
   }
@@ -279,7 +412,10 @@ export default function StudyPage() {
   }
   async function download(zip = false) {
     const res = await fetch(
-      apiResourceUrl('/study/teacher/' + (zip ? 'reports.zip' : 'export')),
+      apiResourceUrl(
+        '/study/teacher/' +
+          (zip === 'data' ? 'analysis.zip' : zip ? 'reports.zip' : 'export'),
+      ),
       {
         headers: account.headers,
       },
@@ -287,7 +423,8 @@ export default function StudyPage() {
     if (!res.ok) throw Error('出力できません')
     const link = document.createElement('a')
     link.href = URL.createObjectURL(await res.blob())
-    link.download = zip ? 'reports.zip' : 'study.csv'
+    link.download =
+      zip === 'data' ? 'analysis.zip' : zip ? 'reports.zip' : 'study.csv'
     link.click()
     setTimeout(() => URL.revokeObjectURL(link.href), 1000)
   }
@@ -303,6 +440,9 @@ export default function StudyPage() {
             {account.teacher && (
               <>
                 <button onClick={() => run(download)}>CSV出力</button>
+                <button onClick={() => run(() => download('data'))}>
+                  集計 ZIP
+                </button>
                 <button onClick={() => run(() => download(true))}>
                   KYT候補 ZIP
                 </button>
@@ -311,6 +451,7 @@ export default function StudyPage() {
             <button
               disabled={busy}
               onClick={() => {
+                sessionStorage.removeItem('study-code')
                 setAccount(null)
                 setData(null)
                 setMessage('')
@@ -328,7 +469,12 @@ export default function StudyPage() {
             <h3>研究用モード</h3>
             <p>模擬データ用です。氏名などの個人情報を入力しないでください。</p>
             <form onSubmit={login}>
-              <select name="roleType" aria-label="利用者">
+              <select
+                name="roleType"
+                defaultValue={standalone === 'teacher' ? 'teacher' : 'student'}
+                disabled={!!standalone}
+                aria-label="利用者"
+              >
                 <option value="student">生徒</option>
                 <option value="teacher">教員</option>
               </select>
@@ -339,6 +485,12 @@ export default function StudyPage() {
                 required
                 placeholder="学習コード または 教員キー"
               />
+              {standalone === 'student' && (
+                <label>
+                  <input name="remember" type="checkbox" />
+                  このタブの再読込時に復元
+                </label>
+              )}
               <button className="go">ログイン</button>
             </form>
           </section>

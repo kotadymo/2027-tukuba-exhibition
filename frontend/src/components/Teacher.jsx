@@ -1,83 +1,16 @@
-import { useState, useEffect } from 'react'
-import { apiResourceUrl } from '../services/api.js'
-import { Photo, Snapshot, date, states } from './StudyPage.jsx'
-
-function Candidates({ read, send }) {
-  const [page, setPage] = useState({ items: [] })
-  const [before, setBefore] = useState(null)
-  const [error, setError] = useState('')
-  useEffect(() => {
-    let active = true
-    read('/teacher/candidates' + (before ? '?before=' + before : ''))
-      .then((p) => {
-        if (active) setPage(p)
-      })
-      .catch((e) => {
-        if (active) setError(e.message)
-      })
-    return () => {
-      active = false
-    }
-  }, [before, read])
-  async function save(c, excluded) {
-    if (
-      await send('/teacher/candidates/' + c.id, { source: c.source, excluded })
-    )
-      setPage({ ...page, items: page.items.filter((m) => m.id !== c.id) })
-  }
-  return (
-    <>
-      <p>確認待ちの教材候補です。緑枠と理由を確認してください。{error}</p>
-      <button onClick={() => setBefore(null)} disabled={!before}>
-        先頭へ
-      </button>
-      <button onClick={() => setBefore(page.before)} disabled={!page.before}>
-        次の20件
-      </button>
-      {!page.items.length && <p>この範囲に未確認の候補はありません。</p>}
-      <div className="cards">
-        {page.items.map((c) => (
-          <section key={c.id}>
-            <h3>候補 #{c.id}</h3>
-            <Photo
-              src={apiResourceUrl('/quiz/questions/' + c.id + '/image')}
-              box={c.box}
-            />
-            <strong>{c.reason}</strong>
-            <p>誤答　{c.wrong}</p>
-            <p>{c.explanation}</p>
-            <button className="go" onClick={() => save(c, '')}>
-              承認
-            </button>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                save(c, e.target.why.value)
-              }}
-            >
-              <select name="why">
-                {[
-                  '誤検出',
-                  '正解領域',
-                  '危険理由',
-                  '不鮮明',
-                  '重複',
-                  'その他',
-                ].map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-              <button>除外</button>
-            </form>
-          </section>
-        ))}
-      </div>
-    </>
-  )
-}
-
+import { useState } from 'react'
+import { Snapshot, date, states } from './StudyPage.jsx'
+import { Candidates, Library, purpose } from './Materials.jsx'
+import { Analysis, Simulation } from './Analysis.jsx'
 function Assign({ data, send, read }) {
-  const groups = [...new Set(data.roster.map((u) => u.group))]
+  const [mode, setMode] = useState('learn')
+  const groups = [
+    ...new Set(
+      data.roster
+        .filter((u) => !u.group.startsWith('模擬#'))
+        .map((u) => u.group),
+    ),
+  ]
   return (
     <>
       <section>
@@ -122,6 +55,7 @@ function Assign({ data, send, read }) {
             send('/teacher/tasks', {
               group: f.classroom.value,
               title: f.topic.value,
+              purpose: mode,
               due: new Date(f.due.value).toISOString(),
               items: new FormData(f).getAll('items').map(Number),
             })
@@ -132,6 +66,17 @@ function Assign({ data, send, read }) {
               <option key={g}>{g}</option>
             ))}
           </select>
+          <select
+            aria-label="課題用途"
+            value={mode}
+            onChange={(e) => setMode(e.target.value)}
+          >
+            {['learn', 'pre', 'post'].map((k) => (
+              <option value={k} key={k}>
+                {purpose[k]}
+              </option>
+            ))}
+          </select>
           <input name="topic" required placeholder="課題名" />
           <label>
             期限
@@ -139,7 +84,7 @@ function Assign({ data, send, read }) {
           </label>
           <div style={{ width: '100%' }}>
             {data.materials
-              .filter((m) => !m.excluded)
+              .filter((m) => !m.archived && !m.excluded && m.purpose === mode)
               .map((m) => (
                 <details key={m.id}>
                   <summary>
@@ -169,7 +114,7 @@ function Preview({ read, material: m }) {
         画像確認
       </button>
       {open && (
-        <Snapshot read={read} path={'/teacher/image/' + m.id} box={m.box} />
+        <Snapshot read={read} path={'/teacher/image/' + m.id} boxes={m.boxes} />
       )}
     </>
   )
@@ -354,7 +299,7 @@ function Overview({ data, send, read }) {
                 <Snapshot
                   read={read}
                   path={'/teacher/image/' + m.id}
-                  box={m.box}
+                  boxes={m.boxes}
                   points={points}
                 />
               </section>
@@ -414,7 +359,15 @@ export default function Teacher(props) {
   return (
     <>
       <nav>
-        {['学習状況', '教材確認', '登録・配信', '危険報告'].map((s, i) => (
+        {[
+          '学習状況',
+          '教材確認',
+          '登録・配信',
+          '危険報告',
+          '教材・品質',
+          '推移・支援',
+          '模擬・管理',
+        ].map((s, i) => (
           <button
             key={s}
             className={tab === i ? 'go' : ''}
@@ -425,22 +378,10 @@ export default function Teacher(props) {
         ))}
       </nav>
       {tab === 0 && <Overview {...props} />}
-      {tab === 1 && (
-        <>
-          <details>
-            <summary>
-              確認済み {data.materials.length} 件 ／ 承認{' '}
-              {data.materials.filter((m) => !m.excluded).length} 件
-            </summary>
-            {data.materials.map((m) => (
-              <p key={m.id}>
-                #{m.id} {m.label}　{m.excluded || '承認'}
-              </p>
-            ))}
-          </details>
-          <Candidates {...props} />
-        </>
-      )}
+      {tab === 1 && <Candidates {...props} />}
+      {tab === 4 && <Library {...props} />}
+      {tab === 5 && <Analysis data={data} />}
+      {tab === 6 && <Simulation {...props} />}
       {tab === 2 && <Assign {...props} />}
       {tab === 3 && (
         <>

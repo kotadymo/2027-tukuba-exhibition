@@ -164,3 +164,162 @@ class StudyTests(unittest.TestCase):
         rows = list(csv.DictReader(io.StringIO(self.call("teacher/export"))))
         self.assertEqual(len(rows), 35)
         self.assertEqual(sum(r["reason_hit"] == "True" for r in rows), 20)
+
+    def test_splits_and_revisions(self):
+        with self.case.session_factory() as db:
+            from app.database import AlertFrame
+
+            frames = db.query(AlertFrame).order_by(AlertFrame.id).all()
+            frames[1].source_session_id = frames[0].source_session_id
+            db.commit()
+        grouped = self.call("teacher/candidates?grouped=true")
+        self.assertEqual((grouped["raw"], grouped["groups"]), (3, 2))
+        items = self.call("teacher/candidates")["items"]
+        for i, c in enumerate(items):
+            self.call(
+                f"teacher/candidates/{c['id']}",
+                {"source": c["source"], "purpose": "pre" if i == 1 else "learn"},
+                status=422 if i == 2 else 200,
+            )
+        self.call("teacher/roster", {"group": "A", "names": ["A"]})
+        t = {"group": "A", "title": "A", "items": [1], "due": "2099-01-01T00:00:00Z"}
+        self.call("teacher/tasks", t)
+        self.call("teacher/tasks", {**t, "items": [2]}, status=422)
+        self.call("teacher/tasks", {**t, "items": [2], "purpose": "pre"})
+        self.call("teacher/tasks", {**t, "items": [2], "purpose": "pre"}, status=422)
+        self.call(
+            "teacher/materials/1/revise",
+            {
+                "correct_reason": "yes",
+                "wrong_reason": "no",
+                "explanation": "ok",
+                "boxes": [[0.01, 0.01, 0.1, 0.1], [0.8, 0.8, 1, 1]],
+            },
+        )
+        self.call("teacher/tasks", t, status=422)
+        self.call("teacher/tasks", {**t, "items": [3]})
+        key = self.call("teacher/dashboard")["roster"][0]["code"]
+        for wid in [1, 2, 3]:
+            path = f"work/{wid}"
+            self.call(path, {"op": "start", "version": 1}, key)
+            q = self.call(
+                path,
+                {
+                    "op": "tap",
+                    "x": 0.9,
+                    "y": 0.9,
+                    "version": 2,
+                    "engaged": 1,
+                    "visible": 2,
+                },
+                key,
+            )
+            if wid == 1:
+                self.assertNotIn("choices", q)
+                continue
+            self.assertIn("choices", q)
+            a = self.call(path, {"op": "reason", "version": 3, "choice": 0}, key)
+            if wid == 2:
+                for field in [
+                    "box",
+                    "boxes",
+                    "score",
+                    "first",
+                    "correct",
+                    "explanation",
+                ]:
+                    self.assertNotIn(field, a)
+                self.assertTrue(a["recorded"])
+            else:
+                self.assertEqual(a["first"], 1)
+            self.call(path, {"op": "next", "version": 4}, key)
+        self.call("work/2", {"op": "review", "version": 5, "item": 2}, key, 422)
+        self.call("work/1", {"op": "tap", "version": 3, "x": 0.3, "y": 0.25}, key)
+        self.call("work/1", {"op": "reason", "version": 4, "choice": 0}, key)
+        self.call("work/1", {"op": "next", "version": 5}, key)
+        review = self.call("work/1", {"op": "review", "version": 6, "item": 1}, key)
+        self.assertEqual(review["item"], 3)
+
+    def test_simulation(self):
+        roster = self.prepare()
+        params = {
+            "seed": 42,
+            "count": 35,
+            "days": 30,
+            "tasks": 10,
+            "missing": 10,
+            "pause": 15,
+            "accuracy": 75,
+        }
+        self.call("teacher/simulate", params)
+        self.call("teacher/simulate", params, status=409)
+        rows = list(csv.DictReader(io.StringIO(self.call("teacher/export"))))
+        self.assertEqual(sum(r["simulated"] == "True" for r in rows), 350)
+        self.call("teacher/simulation/42/clear?confirmation=A", {}, status=422)
+        self.call("teacher/simulation/42/clear?confirmation=模擬%2342", {})
+        self.assertEqual(self.call("teacher/dashboard")["roster"], roster)
+        self.assertEqual(len(self.call("teacher/dashboard")["works"]), 35)
+        self.call(
+            "teacher/learner/1/erase",
+            {"name": roster[0]["name"], "group": "A", "code": roster[0]["code"]},
+        )
+        self.assertEqual(len(self.call("teacher/dashboard")["works"]), 34)
+
+    def test_cluster(self):
+        with self.case.session_factory() as db:
+            from app.database import AlertFrame
+
+            db.query(AlertFrame).update({"source_session_id": "same"})
+            db.commit()
+        c = self.call("teacher/candidates?grouped=true")["items"][0]
+        self.assertEqual(len(c["members"]), 3)
+        self.call(
+            f"teacher/candidates/{c['id']}",
+            {"source": c["source"], "group": [i["source"] for i in c["members"]]},
+        )
+        self.assertFalse(self.call("teacher/candidates")["items"])
+
+    def test_backup(self):
+        import sqlite3
+        import tempfile
+        from contextlib import closing
+        from pathlib import Path
+
+        from study_backup import copy_database
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            with closing(sqlite3.connect(p / "a")) as db:
+                db.executescript(
+                    "create table study_work(id integer); insert into study_work values(7);"
+                )
+            copy_database(p / "a", p / "b")
+            copy_database(p / "b", p / "c")
+            with closing(sqlite3.connect(p / "c")) as db:
+                self.assertEqual(
+                    db.execute("select * from study_work").fetchone(), (7,)
+                )
+            with self.assertRaises(FileExistsError):
+                copy_database(p / "a", p / "c")
+
+    def test_standalone_and_export(self):
+        from fastapi.testclient import TestClient
+
+        from study_main import app
+
+        self.prepare()
+        app.dependency_overrides[session] = fixtures.app.dependency_overrides[session]
+        self.addCleanup(app.dependency_overrides.pop, session)
+        client = TestClient(app)
+        self.addCleanup(client.close)
+        self.assertEqual(client.get("/api/alerts").status_code, 404)
+        path = "/api/study/teacher/analysis.zip"
+        self.assertIn(client.get(path).status_code, [401, 403])
+        data = client.get(path, headers={"Authorization": "Bearer test-key"})
+        with zipfile.ZipFile(io.BytesIO(data.content)) as z:
+            self.assertIsNone(z.testzip())
+            rows = list(
+                csv.DictReader(io.StringIO(z.read("work.csv").decode("utf-8-sig")))
+            )
+            self.assertEqual(len(rows), 35)
+            self.assertTrue(all(r["reason_attempts"] == "0" for r in rows))
