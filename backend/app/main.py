@@ -58,6 +58,7 @@ from .database import (
     Video,
     initialize_database,
 )
+from .study_api import router as study_router
 from .education import generate_quiz_questions, render_quiz_image
 from .inference import CUDAUnavailableError, Detector, ModelValidationError
 from .runtime import LiveRuntime, WebSocketHub
@@ -400,6 +401,8 @@ app = FastAPI(
     version="0.7.0",
     lifespan=lifespan,
 )
+
+app.include_router(study_router)
 
 allowed_origins = [
     origin.strip()

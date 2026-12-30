@@ -28,6 +28,7 @@ import VolumeUpOutlined from '@mui/icons-material/VolumeUpOutlined'
 import { apiRequest, apiResourceUrl, liveSocketUrl, uploadFile } from './services/api.js'
 import './App.css'
 
+const StudyPage = lazy(() => import("./components/StudyPage.jsx"))
 const QuizPage = lazy(() => import('./components/QuizPage.jsx'))
 const BatchJobsPage = lazy(() => import('./components/BatchJobsPage.jsx'))
 
@@ -35,6 +36,7 @@ const navigation = [
   { id: 'dashboard', label: 'ダッシュボード', icon: <DashboardOutlined /> },
   { id: 'batch-jobs', label: '一括推論', icon: <PlaylistPlayRounded /> },
   { id: 'quiz', label: '問題に挑戦', icon: <SchoolOutlined /> },
+  { id: 'study', label: '安全学習', icon: <SchoolOutlined /> },
   { id: 'models', label: 'モデル管理', icon: <Inventory2Outlined /> },
   { id: 'hazard-reasons', label: '危険理由マスター', icon: <ReportProblemOutlined /> },
   { id: 'settings', label: '設定', icon: <SettingsOutlined /> },
@@ -1676,6 +1678,7 @@ function App() {
           </div>
         )}
 
+        {page === 'study' && <Suspense fallback={<div>読み込み中…</div>}><StudyPage /></Suspense>}
         {page === 'quiz' && (
           <Suspense fallback={<div className="empty-list">教材画面を読み込んでいます…</div>}>
             <QuizPage onBack={() => setPage('dashboard')} />

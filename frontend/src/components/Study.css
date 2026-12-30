@@ -1,0 +1,120 @@
+.study {
+  max-width: 1100px;
+  margin: auto;
+  color: var(--text);
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.study fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.study section,
+.study details {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 18px;
+  margin: 14px 0;
+}
+.study summary {
+  cursor: pointer;
+  font-weight: bold;
+}
+.study .study-bar,
+.study form,
+.study nav {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.study h2,
+.study h3 {
+  margin: 10px 0;
+}
+.study h2 {
+  margin-right: auto;
+}
+.study p {
+  color: #bccad2;
+}
+.study input,
+.study button,
+.study select,
+.study textarea {
+  color-scheme: dark;
+  border: 1px solid #45555e;
+  color: var(--text);
+  background: var(--panel-raised);
+  border-radius: 12px;
+  padding: 10px 14px;
+  max-width: 100%;
+  margin: 4px 2px;
+  font: inherit;
+}
+.study button {
+  cursor: pointer;
+  border-radius: 24px;
+}
+.study button:hover {
+  border-color: var(--accent);
+}
+.study button.go {
+  background: var(--accent);
+  color: #162609;
+  font-weight: 700;
+}
+.study [role='status'] {
+  color: var(--amber);
+  min-height: 24px;
+}
+.study .scroll {
+  overflow: auto;
+}
+.study table {
+  border-collapse: collapse;
+  width: 100%;
+  white-space: nowrap;
+}
+.study th,
+.study td {
+  text-align: left;
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.study th {
+  color: var(--muted-2);
+}
+.study-photo {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 14px auto;
+  overflow: hidden;
+}
+.study-photo img {
+  display: block;
+  max-width: 100%;
+  max-height: 52vh;
+  width: auto;
+  height: auto;
+}
+.study-photo i {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 42px;
+  height: 42px;
+  background: radial-gradient(#ff1414bb, #ffb90066 40%, transparent 70%);
+  pointer-events: none;
+}
+.study .cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(305px, 100%), 1fr));
+  gap: 12px;
+}
+.study .cards section {
+  margin: 4px 0;
+}
