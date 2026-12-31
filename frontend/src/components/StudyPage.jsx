@@ -3,16 +3,13 @@ import {
   Snackbar,
   Skeleton,
   Chip,
-  Button,
   IconButton,
   Tooltip,
-  Menu,
-  MenuItem,
 } from '@mui/material'
 import Shield from '@mui/icons-material/VerifiedUserOutlined'
 import Done from '@mui/icons-material/CheckCircleOutlineRounded'
 import Refresh from '@mui/icons-material/RefreshRounded'
-import Save from '@mui/icons-material/FileDownloadOutlined'
+import { Steps } from './Workflow.jsx'
 import Logout from '@mui/icons-material/LogoutRounded'
 import Login from '@mui/icons-material/LoginRounded'
 import StudyNav from './StudyNav.jsx'
@@ -246,6 +243,12 @@ function Question({ work: w, send, read, act: submit }) {
   }
   const [report, setReport] = useState(false)
   const [point, setPoint] = useState(null)
+  const steps = [
+    '危険箇所',
+    '理由',
+    ...(w.ask_confidence ? ['自信度'] : []),
+    w.purpose === 'learn' ? '解説' : '確認',
+  ]
   const answered = w.recorded || w.correct !== undefined
   return (
     <section className="question">
@@ -263,6 +266,20 @@ function Question({ work: w, send, read, act: submit }) {
       <h3>
         {w.title}　{w.review ? '復習' : w.index + ' / ' + w.total + ' 問'}
       </h3>
+      {!report && (
+        <Steps
+          labels={steps}
+          current={
+            answered
+              ? steps.length - 1
+              : w.needs_confidence
+                ? 2
+                : w.choices
+                  ? 1
+                  : 0
+          }
+        />
+      )}
       {w.hint && <p>前回の解説　{w.hint}</p>}
       <h2 aria-live="polite">
         {!report && !w.recorded && answered && w.choice === w.correct && (
@@ -336,7 +353,11 @@ function Question({ work: w, send, read, act: submit }) {
                 </>
               )}
               <button className="go" onClick={() => act(w, 'next')}>
-                {w.review || w.index === w.total ? '完了する' : '次の問題'}
+                {w.review
+                  ? '復習を終える'
+                  : w.index === w.total
+                    ? '課題を提出する'
+                    : '次の問題'}
               </button>
             </>
           ) : w.needs_confidence ? (
@@ -365,8 +386,10 @@ function Question({ work: w, send, read, act: submit }) {
               </button>
             ))
           )}
-          <button onClick={() => setReport(true)}>ほかの危険を報告</button>
-          <button onClick={() => act(w, 'pause')}>中断する</button>
+          <div className="secondary-actions">
+            <button onClick={() => setReport(true)}>ほかの危険を報告</button>
+            <button onClick={() => act(w, 'pause')}>中断する</button>
+          </div>
         </>
       )}
     </section>
@@ -375,6 +398,7 @@ function Question({ work: w, send, read, act: submit }) {
 
 function Student({ data, send, read }) {
   const [tab, setTab] = useState(0)
+  const [receipt, finish] = useState(null)
   const pending = data.works
     .filter((w) => !w.completed)
     .sort((a, b) => Date.parse(a.due) - Date.parse(b.due))
@@ -389,6 +413,7 @@ function Student({ data, send, read }) {
   const act = async (w, op, extra = {}) => {
     if (await send('/work/' + w.id, { version: w.version, op, ...extra })) {
       setCurrent(w.id)
+      if (op === 'next' && (w.review || w.index === w.total)) finish(w)
       if (op === 'pause' && w.review) setTab(1)
       if (['start', 'resume', 'review', 'next', 'pause'].includes(op))
         window.scrollTo(0, 0)
@@ -396,6 +421,27 @@ function Student({ data, send, read }) {
     }
     return false
   }
+  if (
+    receipt &&
+    data.works.some((w) => w.id === receipt.id && w.status === 'done')
+  )
+    return (
+      <section className="empty" role="status">
+        <Done />
+        <h2>{receipt.review ? '復習が終わりました' : '課題を提出しました'}</h2>
+        <p>{receipt.title}</p>
+        <button
+          className="go"
+          onClick={() => {
+            finish(null)
+            setCurrent(null)
+            setTab(0)
+          }}
+        >
+          ホームに戻る
+        </button>
+      </section>
+    )
   if (work)
     return (
       <Question
@@ -430,53 +476,6 @@ function Student({ data, send, read }) {
             />
           )}
         </div>
-        {tab === 0 && (
-          <details>
-            <summary>学習計画　{data.plan}</summary>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                send('/plan', {
-                  body: e.target.plan.value,
-                  work: +e.target.task.value || null,
-                  scheduled: e.target.when.value
-                    ? new Date(e.target.when.value).toISOString()
-                    : null,
-                })
-              }}
-            >
-              <label>
-                学習計画{' '}
-                <input
-                  name="plan"
-                  defaultValue={data.plan}
-                  required
-                  maxLength={300}
-                  placeholder="夕食後に3問解く"
-                />
-              </label>
-              <select aria-label="計画の対象" name="task">
-                <option value="">共通計画</option>
-                {data.works
-                  .filter((w) => w.status === 'new')
-                  .map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.title}
-                    </option>
-                  ))}
-              </select>
-              <input name="when" aria-label="開始予定" type="datetime-local" />
-              <button>計画を保存</button>
-            </form>
-            {data.plans.map((p, i) => (
-              <p key={i}>
-                {date(p.at)}　
-                {data.works.find((w) => w.id === p.work)?.title || '共通'} ／{' '}
-                {p.body} {p.scheduled && '予定 ' + date(p.scheduled)}
-              </p>
-            ))}
-          </details>
-        )}
         {!shown.length && (
           <section className="empty">
             <Done />
@@ -493,7 +492,7 @@ function Student({ data, send, read }) {
             </p>
           </section>
         )}
-        <div className="cards">
+        <div className={tab === 0 ? 'cards upcoming' : 'cards'}>
           {shown.map((w) => (
             <section key={w.id}>
               <Chip
@@ -573,13 +572,60 @@ function Student({ data, send, read }) {
                   {w.completed
                     ? '復習を再開'
                     : w.status === 'new'
-                      ? '開始'
+                      ? '学習を始める'
                       : '続きから'}
                 </button>
               )}
             </section>
           ))}
         </div>
+        {tab === 0 && (
+          <details>
+            <summary>学習計画　{data.plan}</summary>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                send('/plan', {
+                  body: e.target.plan.value,
+                  work: +e.target.task.value || null,
+                  scheduled: e.target.when.value
+                    ? new Date(e.target.when.value).toISOString()
+                    : null,
+                })
+              }}
+            >
+              <label>
+                学習計画{' '}
+                <input
+                  name="plan"
+                  defaultValue={data.plan}
+                  required
+                  maxLength={300}
+                  placeholder="夕食後に3問解く"
+                />
+              </label>
+              <select aria-label="計画の対象" name="task">
+                <option value="">共通計画</option>
+                {data.works
+                  .filter((w) => w.status === 'new')
+                  .map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.title}
+                    </option>
+                  ))}
+              </select>
+              <input name="when" aria-label="開始予定" type="datetime-local" />
+              <button>計画を保存</button>
+            </form>
+            {data.plans.map((p, i) => (
+              <p key={i}>
+                {date(p.at)}　
+                {data.works.find((w) => w.id === p.work)?.title || '共通'} ／{' '}
+                {p.body} {p.scheduled && '予定 ' + date(p.scheduled)}
+              </p>
+            ))}
+          </details>
+        )}
       </div>
     </>
   )
@@ -593,7 +639,7 @@ const studentAccount = (key) => {
     read: (path) => apiRequest('/study' + path, { headers }),
   }
 }
-export default function StudyPage({ standalone }) {
+export default function StudyPage({ standalone, connected }) {
   useEffect(() => {
     if (standalone !== 'student') return
     const key = sessionStorage.getItem('study-code')
@@ -618,7 +664,6 @@ export default function StudyPage({ standalone }) {
       live = false
     }
   }, [standalone])
-  const [anchor, setAnchor] = useState(null)
   const [account, setAccount] = useState(null)
   const [data, setData] = useState(null)
   const [message, setMessage] = useState('')
@@ -728,8 +773,17 @@ export default function StudyPage({ standalone }) {
     <div className={standalone ? 'study standalone' : 'study'}>
       <div className="study-bar">
         <h2>
-          <Shield color="primary" /> 安全学習
+          <Shield color="primary" />{' '}
+          {standalone === 'teacher' ? '教員モード' : '安全学習'}
         </h2>
+        {connected && (
+          <a
+            href="index.html"
+            onClick={() => sessionStorage.removeItem('study-code')}
+          >
+            モード選択
+          </a>
+        )}
         {standalone && <ModeButton />}
         {account && (
           <>
@@ -742,37 +796,6 @@ export default function StudyPage({ standalone }) {
                 <Refresh />
               </IconButton>
             </Tooltip>
-            {account.teacher && (
-              <>
-                <Button
-                  startIcon={<Save />}
-                  onClick={(e) => setAnchor(e.currentTarget)}
-                  aria-expanded={!!anchor}
-                  aria-haspopup="menu"
-                >
-                  出力
-                </Button>
-                <Menu
-                  anchorEl={anchor}
-                  open={!!anchor}
-                  onClose={() => setAnchor(null)}
-                >
-                  {['CSV出力', '集計 ZIP', 'KYT候補 ZIP', '匿名集計 ZIP'].map(
-                    (label, i) => (
-                      <MenuItem
-                        key={label}
-                        onClick={() => {
-                          setAnchor(null)
-                          run(() => download([false, 'data', true, 'anon'][i]))
-                        }}
-                      >
-                        {label}
-                      </MenuItem>
-                    ),
-                  )}
-                </Menu>
-              </>
-            )}
             <Tooltip title="ログアウト">
               <IconButton
                 aria-label="ログアウト"
@@ -876,7 +899,13 @@ export default function StudyPage({ standalone }) {
             </div>
           </section>
         ) : account.teacher ? (
-          <Teacher data={data} read={account.read} send={send} />
+          <Teacher
+            connected={connected}
+            download={(zip) => run(() => download(zip))}
+            data={data}
+            read={account.read}
+            send={send}
+          />
         ) : (
           <Student data={data} read={account.read} send={send} />
         )}

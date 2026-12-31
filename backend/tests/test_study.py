@@ -504,3 +504,22 @@ class StudyTests(unittest.TestCase):
                 {"source": b["source"], "purpose": "pre"},
                 status=422,
             )
+
+    def test_candidates_filtered_by_analysis_job(self):
+        from app.database import BatchJob
+
+        with self.case.session_factory() as db:
+            job = BatchJob(
+                model_name_snapshot="demo", settings_json="{}", total_videos=1
+            )
+            db.add(job)
+            db.flush()
+            event = db.query(AlertEvent).first()
+            event.batch_job_id = job.id
+            job_id, eid = job.id, event.id
+            db.commit()
+        result = self.call(f"teacher/candidates?grouped=true&job_id={job_id}")
+        self.assertEqual([r["id"] for r in result["items"]], [eid])
+        self.assertEqual(result["raw"], 1)
+        self.assertEqual(self.call("teacher/candidates?job_id=999")["raw"], 0)
+        self.assertEqual(self.call("teacher/candidates")["raw"], 3)

@@ -2,9 +2,14 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { CssBaseline, ThemeProvider } from '@mui/material'
 import App from './App.jsx'
+import ModeHub from './components/ModeHub.jsx'
 import { lazy, Suspense } from 'react'
 const StudyPage = lazy(() => import('./components/StudyPage.jsx'))
-const studyMode = new URLSearchParams(location.search).get('study')
+const query = new URLSearchParams(location.search)
+const screenMode = query.get('mode')
+const direct = query.get('study')
+const studyMode =
+  direct || (['teacher', 'student'].includes(screenMode) ? screenMode : null)
 import { createAppTheme } from './design/theme.js'
 import { ModeContext } from './design/Controls.jsx'
 import { useState, useMemo, useEffect } from 'react'
@@ -29,11 +34,13 @@ function Root() {
         {studyMode ? (
           <main style={{ maxWidth: 1480, margin: 'auto' }}>
             <Suspense fallback="読み込み中…">
-              <StudyPage standalone={studyMode} />
+              <StudyPage standalone={studyMode} connected={!direct} />
             </Suspense>
           </main>
+        ) : screenMode === 'admin' || screenMode === 'exhibit' ? (
+          <App exhibit={screenMode === 'exhibit'} />
         ) : (
-          <App />
+          <ModeHub />
         )}
       </ThemeProvider>
     </ModeContext.Provider>

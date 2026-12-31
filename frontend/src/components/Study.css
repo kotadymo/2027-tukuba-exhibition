@@ -656,3 +656,47 @@
 .study.kyt-screen {width:100%;max-width:none;margin:auto;padding:1rem;text-align:center;font-size:clamp(1rem,2vw,2rem)}
 .study.kyt-screen .photo-scroll {width:min(100%,95vh);margin:auto;max-height:56vh;overflow:auto}
 .study.kyt-screen footer {display:flex;justify-content:center;gap:1rem;position:sticky;bottom:0;background:inherit;padding:.6rem}
+
+/* Classroom workflow */
+.study .wide,.study .flow-actions{width:100%}
+.study .page-heading{margin-bottom:16px}
+.study .subnav,.study .video-options,.study .secondary-actions,.study .flow-actions{margin:16px 0}
+.study .secondary-actions button:not(.MuiButtonBase-root),.study .page-heading button:not(.MuiButtonBase-root){border-color:transparent;background:transparent;font-size:14px;padding-inline:8px}
+.study .secondary-actions{justify-content:space-between;border-top:1px solid var(--border)}
+.study button[aria-pressed=true]:not(.MuiButtonBase-root){background:var(--selected);color:var(--on-selected);border-color:transparent}
+.study .home-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.study .home-stats button:not(.MuiButtonBase-root){display:grid;gap:8px;padding:20px 16px;border-radius:20px;text-align:left;margin:0;align-content:space-between}
+.study .home-stats span{color:var(--muted);font-size:14px}
+.study .home-stats strong{font-size:26px}
+.study .home-stats button:first-child strong{color:var(--green)}
+.study .home-stats button:nth-child(2) strong{color:var(--amber)}
+.flow-steps{list-style:none;display:flex;gap:4px;margin:16px 0;padding:8px 0;align-items:start;border-block:1px solid var(--border)}
+.flow-steps li{flex:1;text-align:center;font-size:14px;color:var(--muted);font-weight:600}
+.flow-steps b{display:inline-grid;place-items:center;background:var(--panel-raised);width:28px;height:28px;border-radius:50%;margin:4px}
+.flow-steps [aria-current]{color:var(--accent)}
+.flow-steps [aria-current] b{background:var(--accent);color:var(--accent-dark)}
+.flow-steps .passed{color:var(--green)}
+.study .upcoming>section:first-child{grid-column:1/-1;background:var(--panel-raised);border:1px solid var(--selected)}
+.study .upcoming>section:first-child h3{font-size:22px}
+.study .upcoming>section:first-child button.go{min-width:45%}
+.study .question .photo-scroll {margin:auto;max-width:min(100%,78vh)}
+.study [role=alert],.study button.danger:not(.MuiButtonBase-root){color:var(--red)}
+.study :is(select,input,textarea,button){max-width:100%;min-width:0}
+.study .staff-main,.study .cards>section,.study .student-view{min-width:0}
+.study .staff-main .flow-actions button.go{margin-left:auto}
+@container(max-width:820px){
+ .study .home-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .flow-steps b{display:grid;margin:4px auto}
+ .flow-steps li{font-size:12px}
+}
+@media(max-width:740px){
+ .study.standalone .staff-layout{display:block;padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+ .study.standalone .staff-nav{display:grid;position:fixed;inset:auto 0 0;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--panel-raised);z-index:15;gap:0;padding:8px 0 calc(8px + env(safe-area-inset-bottom))}
+ .study.standalone .staff-nav button.MuiButtonBase-root{min-width:0;flex-direction:column;gap:4px;padding:8px 0;font-size:clamp(10px,2.9vw,13px)}
+ .study .home-stats button:not(.MuiButtonBase-root){padding:12px}
+ .study .subnav button:not(.MuiButtonBase-root){padding-inline:10px;margin:0;font-size:13px}
+ .study .study-bar a{font-size:12px}
+ .study .question button.go,.study .upcoming>section:first-child button.go{width:100%}
+ .study .question .choice:not(.MuiButtonBase-root){margin-inline:0}
+ .study .flow-actions button:not(.MuiButtonBase-root){padding-inline:12px}
+}

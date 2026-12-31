@@ -11,7 +11,7 @@ const stages = [
   'なぜ危険なのでしょうか？',
   'ほかに寄せられた危険箇所',
 ]
-export default function Discussion({ current, notes, read }) {
+export default function Discussion({ current, notes, read, projection }) {
   const [step, setStep] = useState(-1)
   const { m, rows } = current
   const { cells, total, highErrors } = quadrants(rows)
@@ -29,38 +29,46 @@ export default function Discussion({ current, notes, read }) {
   ]
   return (
     <>
-      <h3>
-        初回の位置 × 理由　
-        {
-          {
-            learn: '学習',
-            review: '復習専用',
-            pre: '事前評価',
-            post: '事後評価',
-          }[m.purpose]
-        }
-      </h3>
-      <p>
-        本課題の回答確定 {total} 件 ／ 自信があって理由を誤った回答 {highErrors}{' '}
-        件
-      </p>
-      {m.purpose === 'learn' && (
-        <small>
-          学習では位置の正解を確認してから理由を選びます。評価課題とは条件が異なります。
-        </small>
-      )}
-      <div className="matrix">
-        {cells.map((count, i) => (
-          <div key={i}>
-            {labels[i]}
-            <strong>
-              {count} 件　
-              {total ? Math.round((count / total) * 100) + '%' : '—'}
-            </strong>
-            <progress aria-label={labels[i]} value={count} max={total || 1} />
+      {!projection && (
+        <>
+          <h3>
+            初回の位置 × 理由　
+            {
+              {
+                learn: '学習',
+                review: '復習専用',
+                pre: '事前評価',
+                post: '事後評価',
+              }[m.purpose]
+            }
+          </h3>
+          <p>
+            本課題の回答確定 {total} 件 ／ 自信があって理由を誤った回答{' '}
+            {highErrors} 件
+          </p>
+          {m.purpose === 'learn' && (
+            <small>
+              学習では位置の正解を確認してから理由を選びます。評価課題とは条件が異なります。
+            </small>
+          )}
+          <div className="matrix">
+            {cells.map((count, i) => (
+              <div key={i}>
+                {labels[i]}
+                <strong>
+                  {count} 件　
+                  {total ? Math.round((count / total) * 100) + '%' : '—'}
+                </strong>
+                <progress
+                  aria-label={labels[i]}
+                  value={count}
+                  max={total || 1}
+                />
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        </>
+      )}
       <button className="go" onClick={() => setStep(0)}>
         KYT投影を開始
       </button>

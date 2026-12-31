@@ -30,9 +30,10 @@ import './App.css'
 import {ModeButton,Fullscreen} from './design/Controls.jsx'
 import {Menu} from '@mui/material'
 import More from '@mui/icons-material/MoreHorizRounded'
+import workshop from './components/workshop.svg'
 import Shield from '@mui/icons-material/VerifiedUserOutlined'
 
-const StudyPage = lazy(() => import("./components/StudyPage.jsx"))
+
 const QuizPage = lazy(() => import('./components/QuizPage.jsx'))
 const BatchJobsPage = lazy(() => import('./components/BatchJobsPage.jsx'))
 
@@ -40,7 +41,7 @@ const navigation = [
   { id: 'dashboard', label: 'ダッシュボード', icon: <DashboardOutlined /> },
   { id: 'batch-jobs', label: '一括推論', icon: <PlaylistPlayRounded /> },
   { id: 'quiz', label: '問題に挑戦', icon: <SchoolOutlined /> },
-  { id: 'study', label: '安全学習', icon: <Shield /> },
+  { id: 'modes', label: 'モード選択', icon: <Shield /> },
   { id: 'models', label: 'モデル管理', icon: <Inventory2Outlined /> },
   { id: 'hazard-reasons', label: '危険理由マスター', icon: <ReportProblemOutlined /> },
   { id: 'settings', label: '設定', icon: <SettingsOutlined /> },
@@ -500,7 +501,7 @@ function HazardReasonEditor({ reason, onSave, onCancel, saving }) {
   )
 }
 
-function App() {
+function App({exhibit=false}) {
   const [demo,setDemo]=useState(false)
   const [menu, setMenu] = useState(null)
   const [page, setPage] = useState('dashboard')
@@ -1268,6 +1269,15 @@ function App() {
     )
   }
 
+  if(exhibit) return <main className="exhibit-view">
+    {page==='quiz'?<Suspense fallback="準備中…"><QuizPage demo={demo} backLabel="展示画面に戻る" onBack={()=>{setDemo(false);setPage('dashboard')}}/></Suspense>:<>
+    <header><a href="index.html">← モード選択</a><ModeButton/><Fullscreen/></header>
+    <h1>映像から危険を見つけよう</h1>
+    {shownFrame?<div className="panel"><CanvasView frame={shownFrame} settings={settings} alerts={activeAlerts} message={streamMessage} /></div>:<figure><img src={workshop} alt="実習室のイラスト教材"/><figcaption>イラスト教材　／　映像入力なし</figcaption></figure>}
+    <p role="status">{activeAlerts.length?'危険の候補を検知しました。画面の枠に注目してください。':shownFrame?'枠で囲まれた物体に注目してみよう。':'映像の準備中でもイラストで体験できます。'}</p>
+    <div className="exhibit-actions"><AppButton variant="contained" color="primary" onClick={()=>{setDemo(true);setPage('quiz')}}>イラストで体験</AppButton><AppButton onClick={()=>{setDemo(false);setPage('quiz')}}>検知画像でクイズ</AppButton></div>
+    </>}
+  </main>
   return (
     <div className={page==="quiz"&&demo?"app-shell presenting":"app-shell"}>
       <aside className="sidebar">
@@ -1286,6 +1296,7 @@ function App() {
               key={item.id}
               title={item.label} aria-label={item.label} aria-current={page===item.id ? "page":undefined}
               onClick={() => {
+                if(item.id==='modes'){location.assign('index.html');return}
                 if (item.id === 'alerts') {
                   setAlertFilterJobId(null)
                   refreshData(null).catch(() => {})
@@ -1296,7 +1307,7 @@ function App() {
             >
               <span className="nav-icon">{item.icon}</span>
               <span className="wide-name">{item.label}</span>
-              <span className="short-name">{({dashboard:'ホーム','batch-jobs':'一括推論',quiz:'クイズ',study:'安全学習'})[item.id]}</span>
+              <span className="short-name">{({dashboard:'ホーム','batch-jobs':'一括推論',quiz:'クイズ',modes:'モード'})[item.id]}</span>
               {item.id === 'batch-jobs' && batchJobActive && <span className="nav-count batch-nav-count">進行</span>}
               {item.id === 'alerts' && alertCount > 0 && <span className="nav-count">{alertCount}</span>}
             </ButtonBase>
@@ -1325,7 +1336,7 @@ function App() {
       <main className="main-area">
         <header className="topbar">
           <div>
-            <span className="eyebrow">2027 TSUKUBA EXHIBITION</span>
+            <span className="eyebrow">管理モード</span>
             <h1>{navigation.find((item) => item.id === page)?.label}</h1>
           </div>
           <div className="topbar-actions">
@@ -1406,13 +1417,9 @@ function App() {
 
         {page === 'dashboard' && (
           <div className="page-content dashboard-page">
-            <details className="demo-guide">
-              <summary>展示デモ・操作ガイド</summary>
-              <AppButton variant="contained" onClick={()=>{setDemo(true);setPage('quiz')}}>展示デモを開始</AppButton>
-              <p>イラストの練習問題を表示します。90秒間操作がないと開始画面に戻ります。回答は保存しません。</p>
-              <ol><li>実演では「一括推論」で動画を処理し、「アラート履歴」で候補を確認します。</li>
-              <li>「安全学習」の教員画面で教材を承認し、課題を配信します。</li>
-              <li>生徒が回答した後、「教材分析」でタップ位置を確認します。模擬データは「模擬・管理」から作成できます。</li></ol>
+            <details className="demo-guide"><summary>映像の準備と教材作成</summary>
+              <p>モデル・判定ルール・映像入力を設定してください。動画から課題を作成する場合は、教員モードで「動画から作成」を選びます。</p>
+              <a href="?mode=teacher">教員モードへ</a>　<a href="?mode=exhibit">展示モードへ</a>
             </details>
             <section className="metrics-grid">
               <div className="metric-card">
@@ -1703,7 +1710,7 @@ function App() {
           </div>
         )}
 
-        {page === 'study' && <Suspense fallback={<div>読み込み中…</div>}><StudyPage /></Suspense>}
+
         {page === 'quiz' && (
           <Suspense fallback={<div className="empty-list">教材画面を読み込んでいます…</div>}>
             <QuizPage demo={demo} onBack={() => setPage('dashboard')} />

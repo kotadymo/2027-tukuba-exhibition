@@ -131,8 +131,15 @@ def records(db):
 
 
 @router.get("/candidates")
-def candidates(before: int | None = None, grouped: bool = False, db=Depends(session)):
+def candidates(
+    before: int | None = None,
+    grouped: bool = False,
+    db=Depends(session),
+    job_id: int | None = None,
+):
     rows = records(db)
+    if job_id is not None:
+        rows = [r for r in rows if r.batch_job_id == job_id]
     locked = {s.capture: s.purpose for s in db.scalars(select(Split))}
     if grouped:
         rows.sort(

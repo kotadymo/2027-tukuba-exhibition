@@ -96,7 +96,7 @@ function Candidate({ read, item, done, send, checked, toggle }) {
   )
 }
 
-export function Candidates({ read, send, data }) {
+export function Candidates({ read, send, data, jobId }) {
   const [marked, mark] = useState([])
   const [reason, setReason] = useState('重複')
   const [page, setPage] = useState({ items: [] })
@@ -108,6 +108,7 @@ export function Candidates({ read, send, data }) {
     read(
       '/teacher/candidates?grouped=' +
         grouped +
+        (jobId ? '&job_id=' + jobId : '') +
         (before ? '&before=' + before : ''),
     )
       .then((p) => {
@@ -123,7 +124,17 @@ export function Candidates({ read, send, data }) {
     return () => {
       live = false
     }
-  }, [before, read, grouped, data])
+  }, [before, read, grouped, data, jobId])
+  if (error)
+    return <p role="alert">{error}　上部の再読み込みをお試しください。</p>
+  if (page.raw == null) return <p role="status">候補を読み込んでいます…</p>
+  if (!page.raw)
+    return (
+      <section>
+        <h3>未確認の候補はありません</h3>
+        <p>承認済みの教材は「教材一覧・改訂」で確認できます。</p>
+      </section>
+    )
   return (
     <>
       <p>

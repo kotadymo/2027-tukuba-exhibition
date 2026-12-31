@@ -36,7 +36,11 @@ import { apiRequest, apiResourceUrl } from '../services/api.js'
 
 const clampZoom = (value) => Math.min(3, Math.max(1, value))
 
-export default function QuizPage({ onBack, demo }) {
+export default function QuizPage({
+  onBack,
+  demo,
+  backLabel = 'ダッシュボードに戻る',
+}) {
   const [waiting, wait] = useState(false)
   const [miss, setMiss] = useState(false)
   useEffect(() => {
@@ -183,7 +187,7 @@ export default function QuizPage({ onBack, demo }) {
           onClick={onBack}
           variant="outlined"
         >
-          ダッシュボードへ戻る
+          {backLabel}
         </Button>
       </Stack>
     )
@@ -205,7 +209,7 @@ export default function QuizPage({ onBack, demo }) {
           onClick={onBack}
           variant="outlined"
         >
-          ダッシュボードへ戻る
+          {backLabel}
         </Button>
       </Stack>
     )
@@ -246,7 +250,7 @@ export default function QuizPage({ onBack, demo }) {
                   startIcon={<ArrowBackRounded />}
                   variant="outlined"
                 >
-                  ダッシュボードに戻る
+                  {backLabel}
                 </Button>
               </Stack>
             </Stack>
@@ -274,7 +278,7 @@ export default function QuizPage({ onBack, demo }) {
         }}
       >
         <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-          <IconButton aria-label="ダッシュボードへ戻る" onClick={onBack}>
+          <IconButton aria-label={backLabel} onClick={onBack}>
             <ArrowBackRounded />
           </IconButton>
           <Box>

@@ -1,0 +1,149 @@
+.mode-hub,
+.exhibit-view {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: clamp(16px, 4vw, 56px);
+  color: var(--text);
+}
+.mode-hub header,
+.exhibit-view header,
+.page-heading,
+.flow-actions,
+.subnav,
+.secondary-actions,
+.exhibit-actions,
+.video-options {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mode-hub header,
+.page-heading,
+.flow-actions {
+  justify-content: space-between;
+}
+.mode-hub header strong,
+.exhibit-view a,
+.study-bar a {
+  color: var(--accent);
+  font-size: 14px;
+}
+.mode-hub h1 {
+  margin: 8vh 0 8px;
+  font-size: clamp(26px, 4vw, 40px);
+}
+.mode-hub p,
+.mode-hub small {
+  color: var(--muted);
+}
+.mode-hub > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 32px;
+}
+.mode-hub .mode-tile {
+  border-radius: 24px;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 16px;
+  padding: clamp(16px, 2.3vw, 32px);
+  background: var(--panel);
+  text-align: left;
+  border: 1px solid var(--border);
+}
+.mode-hub .mode-tile:hover,
+.mode-hub .mode-tile:focus-visible {
+  border-color: var(--accent);
+  background: var(--panel-raised);
+}
+.mode-hub .mode-tile > svg:first-child {
+  background: var(--selected);
+  border-radius: 18px;
+  padding: 12px;
+  width: 56px;
+  height: 56px;
+  color: var(--on-selected);
+}
+.mode-hub .mode-tile span {
+  display: grid;
+  gap: 6px;
+}
+.mode-hub .mode-tile b {
+  font-size: 14px;
+  color: var(--accent);
+}
+.mode-hub .mode-tile strong {
+  font-size: 19px;
+}
+.mode-hub .mode-tile small {
+  font-size: 14px;
+}
+.exhibit-view header a {
+  margin-right: auto;
+}
+.exhibit-view {
+  text-align: center;
+}
+.exhibit-view .video-stage {
+  max-height: 55dvh;
+  min-height: 200px;
+}
+.exhibit-actions {
+  justify-content: center;
+}
+.exhibit-view h1 {
+  font-size: clamp(20px, 3vw, 32px);
+}
+@media (max-width: 780px) {
+  .mode-hub > div {
+    grid-template-columns: 1fr;
+    margin-top: 16px;
+    gap: 12px;
+  }
+  .mode-hub h1 {
+    margin-top: 24px;
+  }
+  .mode-hub .mode-tile {
+    gap: 8px;
+  }
+  .mode-hub .mode-tile strong {
+    font-size: 16px;
+  }
+  .mode-hub .mode-tile small {
+    font-size: 12px;
+  }
+  .mode-hub .mode-tile > svg:first-child {
+    width: 44px;
+    height: 44px;
+    padding: 9px;
+  }
+}
+.exhibit-view figure {
+  margin: 0;
+}
+.exhibit-view figure img {
+  width: 100%;
+  max-height: 52dvh;
+  object-fit: contain;
+  border-radius: 24px;
+}
+.exhibit-view figcaption {
+  font-size: 14px;
+  color: var(--muted);
+}
+.app-shell .rule-foot {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.app-shell .rule-foot > span,
+.app-shell .rule-foot button {
+  white-space: nowrap;
+  font-size: 13px;
+}
+.app-shell .rule-foot > div {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+}

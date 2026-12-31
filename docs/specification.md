@@ -449,7 +449,7 @@ Raspberry Pi／reCamera／RTSP、複数カメラ、マルチGPU、TensorRT、接
 | 発報・教材候補・DB | 同ディレクトリの `alert_storage.py`、`education.py`、`database.py` |
 | 学習・教材管理・模擬データ | 同ディレクトリの `study.py`、`study_api.py`、`study_materials.py`、`study_demo.py`、`study_results.py` |
 | 起動・表示設定 | `frontend/src/main.jsx`、`App.jsx`、`design/` |
-| 展示と安全学習 | `frontend/src/components/` の `QuizPage.jsx`、`StudyPage.jsx`、`Teacher.jsx`、`Materials.jsx`、`Analysis.jsx`、`Insights.jsx`、`Discussion.jsx`、`studyMetrics.js` |
+| 展示と安全学習 | `frontend/src/components/` の `ModeHub.jsx`、`Workflow.jsx`、`workflow.js`、`QuizPage.jsx`、`StudyPage.jsx`、`Teacher.jsx`、`Materials.jsx`、`Analysis.jsx`、`Insights.jsx`、`Discussion.jsx`、`studyMetrics.js` |
 | 退避・復元 | `backend/study_backup.py` |
 
 ## 13. 展示機能 v0.7.0 の改修経緯（当時の計画）
@@ -594,7 +594,7 @@ Raspberry Pi／reCamera／RTSP、複数カメラ、マルチGPU、TensorRT、接
 
 Google Material Design 3を全画面のデザイン基準とし、React／MUIの共通テーマ（`frontend/src/design/`）で配色・タイポグラフィ・余白・角丸・状態色を管理する。MUI標準の外観だけでM3完全準拠とみなさず調整する。
 
-ライトを初期値とし、ダークへの切替をブラウザの `localStorage` の `appearance` に保存する。安全学習の教員画面は表示幅に応じて左側のメニューや横スクロール式のメニューを使う。生徒専用画面は小画面で下部にナビゲーションを置き、回答中は非表示とする。
+ライトを初期値とし、ダークへの切替をブラウザの `localStorage` の `appearance` に保存する。安全学習の教員画面は表示幅に応じて左側または下部に5項目のメニューを表示する。生徒専用画面は小画面で下部にナビゲーションを置き、回答中は非表示とする。
 
 ### 17.2 操作性の確認基準
 
@@ -606,6 +606,8 @@ Google Material Design 3を全画面のデザイン基準とし、React／MUIの
 
 ### 17.3 画面一覧
 
+通常起動では「教員」「生徒」「展示」「管理」の4モードを選択する。管理モードで映像とAIを設定し、展示モードは来場者向けに映像とクイズを表示する。教員は「課題管理」から動画解析を含む5段階の作成手順、既存候補または承認済み教材からの短縮手順を選べる。生徒は現在の問題に必要な手順だけを確認できる。学習専用サーバーでは生徒ログインを初期画面とする。
+
 1. ダッシュボード（映像・検出・警告・入力ソース・実効推論デバイス）
 2. 一括推論（動画選択、非同期ジョブ進捗・キャンセル・結果）
 3. 問題に挑戦（最大3問、タップ、2択、解説、完了）
@@ -615,7 +617,7 @@ Google Material Design 3を全画面のデザイン基準とし、React／MUIの
 7. ルール管理（正解タップクラス・理由ID選択、編集中項目非表示）
 8. 設定（Auto/CUDA/CPU、カメラ、推論、表示・音声）
 9. 安全学習（教員・生徒の専用画面と共通の学習機能）
-10. 展示デモ（ダッシュボードから開始、イラスト1問、無操作90秒で待機）
+10. 展示デモ（展示モードから開始、イラスト1問、無操作90秒で待機）
 
 ## 18. 展示機能 v0.7.0 のレビュー記録
 

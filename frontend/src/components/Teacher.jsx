@@ -1,3 +1,6 @@
+import { Workflow } from './Workflow.jsx'
+import { classTotals } from './workflow.js'
+import { useEffect } from 'react'
 import { ClassSummary, Quality } from './Insights.jsx'
 import StudyNav from './StudyNav.jsx'
 import { LinearProgress, Chip } from '@mui/material'
@@ -5,8 +8,9 @@ import { useState } from 'react'
 import { Snapshot, date, states } from './StudyPage.jsx'
 import { Candidates, Library, purpose } from './Materials.jsx'
 import { Analysis, Simulation } from './Analysis.jsx'
-function Assign({ data, send, read }) {
+function Assign({ data, read, review, back, go, group }) {
   const [mode, setMode] = useState('learn')
+  const [error, setError] = useState('')
   const groups = [
     ...new Set(
       data.roster
@@ -17,45 +21,27 @@ function Assign({ data, send, read }) {
   return (
     <>
       <section>
-        <h3>クラスに生徒を追加</h3>
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault()
-            const f = e.target
-            if (
-              await send('/teacher/roster', {
-                group: f.classroom.value,
-                names: f.names.value.trim().split(/[,、\s]+/),
-              })
-            )
-              f.names.value = ''
-          }}
-        >
-          <input name="classroom" required placeholder="クラス名" />
-          <textarea
-            name="names"
-            required
-            placeholder="匿名ID（空白区切り） S01 S02"
-          />
-          <button className="go">登録</button>
-        </form>
-        <details>
-          <summary>学習コード一覧（{data.roster.length}人）</summary>
-          {data.roster.map((u) => (
-            <p key={u.id}>
-              {u.group} ／ {u.name}　<code>{u.code}</code>
-            </p>
-          ))}
-        </details>
-      </section>
-      <section>
         <h3>新しい課題</h3>
         <p>異なる危険理由から1～3問を選択。配信時点のクラス全員が対象です。</p>
         <form
           onSubmit={(e) => {
             e.preventDefault()
             const f = e.target
-            send('/teacher/tasks', {
+            const ids = new FormData(f).getAll('items').map(Number)
+            if (ids.length < 1 || ids.length > 3)
+              return setError('教材を1〜3問選んでください。')
+            if (
+              new Set(
+                ids.map((id) => data.materials.find((m) => m.id === id).reason),
+              ).size !== ids.length
+            )
+              return setError('異なる危険理由の教材を選んでください。')
+            if (Date.parse(f.due.value) <= Date.now())
+              return setError('未来の期限を指定してください。')
+            if (!f.topic.value.trim())
+              return setError('課題名を入力してください。')
+            setError('')
+            review({
               group: f.classroom.value,
               title: f.topic.value,
               purpose: mode,
@@ -78,42 +64,61 @@ function Assign({ data, send, read }) {
             })
           }}
         >
-          <select required aria-label="配信先クラス" name="classroom">
-            {groups.map((g) => (
-              <option key={g}>{g}</option>
-            ))}
-          </select>
-          <select
-            aria-label="課題用途"
-            value={mode}
-            onChange={(e) => setMode(e.target.value)}
-          >
-            {['learn', 'pre', 'post'].map((k) => (
-              <option value={k} key={k}>
-                {purpose[k]}
-              </option>
-            ))}
-          </select>
+          {!groups.length && (
+            <button type="button" onClick={() => go('roster')}>
+              先にクラスを登録する
+            </button>
+          )}
+          <label>
+            配信先　
+            <select
+              defaultValue={group}
+              required
+              aria-label="配信先クラス"
+              name="classroom"
+            >
+              {groups.map((g) => (
+                <option key={g}>{g}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            用途　
+            <select
+              aria-label="課題用途"
+              value={mode}
+              onChange={(e) => setMode(e.target.value)}
+            >
+              {['learn', 'pre', 'post'].map((k) => (
+                <option value={k} key={k}>
+                  {purpose[k]}
+                </option>
+              ))}
+            </select>
+          </label>
           <label>
             <input type="checkbox" name="confidence" />
             理由回答後に自信度を尋ねる
           </label>
-          <input name="cohort" maxLength={80} placeholder="実験群（任意）" />
-          <input
-            name="assistance"
-            maxLength={200}
-            placeholder="支援条件（任意）"
-          />
-          <input name="topic" required placeholder="課題名" />
+          <label>
+            課題名　
+            <input
+              name="topic"
+              maxLength={100}
+              required
+              placeholder="例　卓上ボール盤の使い方"
+            />
+          </label>
           <label>
             期限
             <input type="datetime-local" name="due" required />
           </label>
           <div style={{ width: '100%' }}>
+            <strong>教材を選択</strong>
             {data.materials
               .filter((m) => !m.archived && !m.excluded && m.purpose === mode)
               .map((m) => (
-                <details key={m.id}>
+                <details key={mode + m.id}>
                   <summary>
                     <label>
                       <input type="checkbox" name="items" value={m.id} />#{m.id}
@@ -131,9 +136,31 @@ function Assign({ data, send, read }) {
                 </details>
               ))}
           </div>
-          <button className="go" disabled={!groups.length}>
-            課題を配信
-          </button>
+          {!data.materials.some(
+            (m) => !m.archived && !m.excluded && m.purpose === mode,
+          ) && (
+            <p>
+              この用途の承認済み教材はありません。教材管理で候補を承認してください。
+            </p>
+          )}
+          <details className="wide">
+            <summary>研究用の詳細設定</summary>
+            <input name="cohort" maxLength={80} placeholder="実験群（任意）" />
+            <input
+              name="assistance"
+              maxLength={200}
+              placeholder="支援条件（任意）"
+            />
+          </details>
+          {error && <p role="alert">{error}</p>}
+          <div className="flow-actions">
+            <button type="button" onClick={back}>
+              戻る
+            </button>
+            <button className="go" disabled={!groups.length}>
+              次へ　配信内容を確認
+            </button>
+          </div>
         </form>
       </section>
     </>
@@ -144,7 +171,13 @@ function Manage({ data, send }) {
   return (
     <section>
       <h3>配信管理</h3>
-      <p>停止中は生徒の一覧から非表示になります。取消後も記録は残ります。</p>
+      {data.tasks.some((t) => !t.simulated) ? (
+        <p>停止中は生徒の一覧から非表示になります。取消後も記録は残ります。</p>
+      ) : (
+        <p>
+          まだ配信した課題はありません。上のボタンから作成方法を選んでください。
+        </p>
+      )}
       {data.tasks
         .filter((t) => !t.simulated)
         .map((t) => {
@@ -162,20 +195,23 @@ function Manage({ data, send }) {
                 }
                 　期限 {date(t.due)}
               </summary>
-              <p>
-                実験群 {c.cohort || '—'} ／ 支援 {c.assistance || '—'} ／ 自信度{' '}
-                {c.confidence ? 'あり' : 'なし'}
-              </p>
-              {c.materials?.map((m) => (
-                <p key={m.id}>
-                  教材 #{m.id} 第{m.revision}版 ／{' '}
-                  {m.inference?.model || 'モデル不明'} ／ 信頼度閾値{' '}
-                  {m.inference?.confidence ?? '不明'} ／ IoU{' '}
-                  {m.inference?.iou_threshold ?? '不明'} ／{' '}
-                  {m.inference?.rule || 'ルール不明'} ／{' '}
-                  {m.digest ? '動画照合済み' : '動画内容の照合なし'}
+              <details>
+                <summary>教材と研究条件を確認</summary>
+                <p>
+                  実験群 {c.cohort || '—'} ／ 支援 {c.assistance || '—'} ／
+                  自信度 {c.confidence ? 'あり' : 'なし'}
                 </p>
-              ))}
+                {c.materials?.map((m) => (
+                  <p key={m.id}>
+                    教材 #{m.id} 第{m.revision}版 ／{' '}
+                    {m.inference?.model || 'モデル不明'} ／ 信頼度閾値{' '}
+                    {m.inference?.confidence ?? '不明'} ／ IoU{' '}
+                    {m.inference?.iou_threshold ?? '不明'} ／{' '}
+                    {m.inference?.rule || 'ルール不明'} ／{' '}
+                    {m.digest ? '動画照合済み' : '動画内容の照合なし'}
+                  </p>
+                ))}
+              </details>
               {t.state !== 'cancelled' && (
                 <>
                   {c.locked ? (
@@ -206,6 +242,7 @@ function Manage({ data, send }) {
                     {t.state === 'open' ? '配信停止' : '配信再開'}
                   </button>
                   <button
+                    className="danger"
                     onClick={() => {
                       if (
                         window.confirm(
@@ -279,12 +316,12 @@ function Scores({ rows }) {
   )
 }
 
-function Overview({ data, send, read }) {
-  const [taskId, setTask] = useState()
+function Overview({ data, send, read, initialGroup, initialTask }) {
+  const [taskId, setTask] = useState(initialTask)
   const [limit, setLimit] = useState(2)
   const [hours, setHours] = useState(24)
   const [retry, setRetry] = useState(false)
-  const [selectedGroup, choose] = useState(null)
+  const [selectedGroup, choose] = useState(initialGroup)
   const group = data.roster.some((u) => u.group === selectedGroup)
     ? selectedGroup
     : data.tasks.find((t) => !t.simulated)?.group || data.roster[0]?.group || ''
@@ -303,7 +340,7 @@ function Overview({ data, send, read }) {
     return (
       <>
         {summary}
-        <p>「教材確認」で承認後、「登録・配信」で課題を作成してください。</p>
+        <p>「教材管理」で承認後、「課題管理」で課題を作成してください。</p>
       </>
     )
   const roster = new Map(data.roster.map((u) => [u.id, u]))
@@ -546,10 +583,133 @@ function Overview({ data, send, read }) {
   )
 }
 
+const pages = [
+  ['ホーム', ['home']],
+  ['教材管理', ['candidates', 'library']],
+  ['課題管理', ['manage', 'video', 'approve', 'create']],
+  ['学習状況', ['overview', 'quality', 'analysis']],
+  ['授業・KYT', ['project', 'reports']],
+  ['設定', ['roster', 'simulation', 'exports']],
+]
+const names = {
+  candidates: '候補を確認',
+  library: '教材一覧・改訂',
+  manage: '配信一覧',
+  video: '動画から作成',
+  approve: '候補から作成',
+  create: '既存教材から作成',
+  overview: '提出状況',
+  quality: '教材別の回答',
+  analysis: '推移・支援',
+  project: '授業で投影',
+  reports: '危険報告',
+  roster: 'クラス登録',
+  simulation: '模擬・管理',
+  exports: 'データ出力',
+}
+
+function Home({ data, read, go, group, choose, groups, connected }) {
+  const [count, setCount] = useState(null)
+  useEffect(() => {
+    let live = true
+    read('/teacher/candidates?grouped=true')
+      .then((v) => {
+        if (live) setCount(v.groups)
+      })
+      .catch(() => {
+        if (live) setCount(null)
+      })
+    return () => {
+      live = false
+    }
+  }, [data, read])
+  const { rate, pending, overdue, task } = classTotals(data, group, Date.now())
+  const reports = data.notes.filter(
+    (n) => n.item && !n.decision && !n.simulated,
+  ).length
+  return (
+    <>
+      <div className="flow-actions">
+        <label>
+          学習課題　
+          <select
+            aria-label="ホームのクラス"
+            value={group}
+            onChange={(e) => choose(e.target.value)}
+          >
+            {groups.map((g) => (
+              <option key={g}>{g}</option>
+            ))}
+          </select>
+        </label>
+        <button
+          className="go"
+          onClick={() => go(groups.length ? 'create' : 'roster')}
+        >
+          {groups.length ? '＋ 課題を作成' : 'クラスを登録'}
+        </button>
+      </div>
+      <div className="home-stats">
+        {[
+          ['完了率', rate, 'overview'],
+          ['未提出', pending + '件', 'overview'],
+          ['確認待ち教材・全体', (count ?? '—') + '場面', 'candidates'],
+          ['未確認の報告・全体', reports + '件', 'reports'],
+        ].map(([name, value, id]) => (
+          <button key={name} onClick={() => go(id)}>
+            <span>{name}</span>
+            <strong>{value}</strong>
+          </button>
+        ))}
+      </div>
+      <section>
+        <h3>次に行うこと</h3>
+        {!groups.length && (
+          <p>最初にクラスと生徒の匿名IDを登録してください。</p>
+        )}
+        {!!overdue && (
+          <button onClick={() => go('overview', task)}>
+            期限超過の生徒 {overdue}人　提出状況を確認 →
+          </button>
+        )}
+        {!!count && (
+          <button onClick={() => go('candidates')}>
+            教材候補を確認　{count}場面 →
+          </button>
+        )}
+        {!!reports && (
+          <button onClick={() => go('reports')}>
+            危険報告を確認　{reports}件 →
+          </button>
+        )}
+        {count === null && (
+          <p>教材の件数を取得できない場合は「教材管理」を開いてください。</p>
+        )}
+        {groups.length > 0 && !overdue && count === 0 && !reports && (
+          <p>現在、期限超過や未確認の項目はありません。</p>
+        )}
+      </section>
+      <h3>よく使う操作</h3>
+      <div className="shortcuts">
+        {connected && <button onClick={() => go('video')}>動画から作成</button>}
+        <button onClick={() => go('overview')}>学習状況を見る</button>
+        <button onClick={() => go('project')}>KYTを始める</button>
+      </div>
+    </>
+  )
+}
+
 export default function Teacher(props) {
-  const { data, send, read } = props
-  const [tab, setTab] = useState(0)
+  const { data, read, send, connected } = props
+  const [page, setPage] = useState('home')
   const [root, setRoot] = useState(null)
+  const [initialTask, setTask] = useState(null)
+  const groups = [...new Set(data.roster.map((u) => u.group))].sort(
+    (a, b) => Number(a.startsWith('模擬#')) - Number(b.startsWith('模擬#')),
+  )
+  const [picked, choose] = useState('')
+  const group = groups.includes(picked) ? picked : groups[0] || ''
+  const tab = pages.findIndex(([, ids]) => ids.includes(page))
   const ids = new Set(
     data.tasks.filter((t) => t.state === 'open').map((t) => t.id),
   )
@@ -558,102 +718,177 @@ export default function Teacher(props) {
     tasks: data.tasks.filter((t) => ids.has(t.id)),
     works: data.works.filter((w) => ids.has(w.task)),
   }
-  const reports = data.notes.filter((n) => n.item)
+  const reports = data.notes
+    .filter((n) => n.item)
+    .sort((a, b) => Boolean(a.decision) - Boolean(b.decision))
+  function go(key, task = null, mid = null) {
+    setRoot(mid)
+    setTask(task)
+    setPage(key)
+    window.scrollTo(0, 0)
+  }
+  const flow = { video: 0, approve: 2, create: 3 }[page]
   return (
-    <>
-      <div className="staff-layout">
-        <StudyNav
-          staff
-          tab={tab}
-          onChange={(i) => {
-            setRoot(null)
-            setTab(i)
-          }}
-        />
-        <div className="staff-main" key={tab}>
-          <h2>
-            {
-              [
-                '学習状況',
-                '教材確認',
-                '登録・配信',
-                '危険報告',
-                '教材・品質',
-                '推移・支援',
-                '模擬・管理',
-                '教材分析',
-              ][tab]
-            }
-          </h2>
-          {tab === 0 && (
-            <div className="shortcuts">
-              <button onClick={() => setTab(1)}>教材を確認</button>
-              <button onClick={() => setTab(3)}>
-                未確認の報告　{reports.filter((n) => !n.decision).length}件
-              </button>
-              <button className="go" onClick={() => setTab(2)}>
-                ＋ 課題を作成
-              </button>
-            </div>
-          )}
-          {tab === 0 && <Overview {...props} data={active} />}
-          {tab === 1 && <Candidates {...props} />}
-          {tab === 4 && <Library {...props} root={root} />}
-          {tab === 7 && (
-            <Quality
-              {...props}
-              data={active}
-              openMaterial={(id) => {
-                setRoot(id)
-                setTab(4)
-                window.scrollTo(0, 0)
-              }}
-            />
-          )}
-          {tab === 5 && <Analysis data={active} />}
-          {tab === 6 && <Simulation {...props} />}
-          {tab === 2 && (
-            <>
-              <Assign {...props} />
-              <Manage {...props} />
-            </>
-          )}
-          {tab === 3 && (
-            <>
-              <p>報告 {reports.length} 件</p>
-              {reports.map((n) => (
-                <section key={n.id}>
-                  <strong>
-                    教材 #{n.item}　{date(n.at)}　{n.decision || '未確認'}
-                  </strong>
-                  <Snapshot
-                    read={read}
-                    path={'/teacher/image/' + n.item}
-                    points={[n]}
-                  />
-                  <p>{n.body}</p>
-                  {['KYT候補', '除外'].map((d) => (
-                    <button
-                      key={d}
-                      onClick={() =>
-                        send(
-                          '/teacher/reports/' +
-                            n.id +
-                            '?decision=' +
-                            encodeURIComponent(d),
-                          {},
-                        )
-                      }
-                    >
-                      {d}
-                    </button>
-                  ))}
-                </section>
-              ))}
-            </>
-          )}
+    <div className="staff-layout">
+      <StudyNav staff tab={tab} onChange={(i) => go(pages[i][1][0])} />
+      <div className="staff-main" key={page}>
+        <div className="page-heading">
+          <h2>{pages[tab][0]}</h2>
+          <button onClick={() => go(tab === 5 ? 'home' : 'roster')}>
+            {tab === 5 ? 'ホームに戻る' : '設定・出力'}
+          </button>
         </div>
-      </div>{' '}
-    </>
+        {tab !== 0 && (
+          <div className="subnav">
+            {pages[tab][1]
+              .filter((k) => connected || k !== 'video')
+              .map((k) => (
+                <button key={k} aria-pressed={k === page} onClick={() => go(k)}>
+                  {names[k]}
+                </button>
+              ))}
+          </div>
+        )}
+        {page === 'home' && (
+          <Home
+            {...props}
+            data={active}
+            go={go}
+            group={group}
+            choose={choose}
+            groups={groups}
+          />
+        )}
+        {page === 'candidates' && (
+          <>
+            <button className="go" onClick={() => go('create')}>
+              承認済み教材で課題を作成
+            </button>
+            <Candidates {...props} />
+          </>
+        )}
+        {page === 'library' && <Library {...props} root={root} />}
+        {page === 'manage' && <Manage {...props} />}
+        {flow != null && (
+          <Workflow
+            {...props}
+            group={group}
+            entry={flow}
+            Assign={Assign}
+            go={go}
+          />
+        )}
+        {page === 'overview' && (
+          <Overview
+            {...props}
+            data={active}
+            initialTask={initialTask}
+            initialGroup={group}
+          />
+        )}
+        {(page === 'quality' || page === 'project') && (
+          <Quality
+            {...props}
+            data={active}
+            initialGroup={group}
+            projection={page === 'project'}
+            openMaterial={(id) => go('library', null, id)}
+          />
+        )}
+        {page === 'analysis' && <Analysis data={active} />}
+        {page === 'roster' && <Roster {...props} />}
+        {page === 'simulation' && <Simulation {...props} />}
+        {page === 'exports' && (
+          <section>
+            <h3>研究データの出力</h3>
+            <p>
+              匿名集計は課題別の件数とグラフのみです。他の出力には個別記録や画像を含む場合があります。
+            </p>
+            {['CSV出力', '集計 ZIP', 'KYT候補 ZIP', '匿名集計 ZIP'].map(
+              (label, i) => (
+                <button
+                  key={label}
+                  onClick={() =>
+                    props.download([false, 'data', true, 'anon'][i])
+                  }
+                >
+                  {label}
+                </button>
+              ),
+            )}
+          </section>
+        )}
+        {page === 'reports' && (
+          <>
+            <p>報告 {reports.length} 件</p>
+            {reports.map((n) => (
+              <section key={n.id}>
+                <strong>
+                  教材 #{n.item}　{date(n.at)}　{n.decision || '未確認'}
+                </strong>
+                <Snapshot
+                  read={read}
+                  path={'/teacher/image/' + n.item}
+                  points={[n]}
+                />
+                <p>{n.body}</p>
+                {['KYT候補', '除外'].map((d) => (
+                  <button
+                    key={d}
+                    onClick={() =>
+                      send(
+                        '/teacher/reports/' +
+                          n.id +
+                          '?decision=' +
+                          encodeURIComponent(d),
+                        {},
+                      )
+                    }
+                  >
+                    {d}
+                  </button>
+                ))}
+              </section>
+            ))}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+function Roster({ data, send }) {
+  return (
+    <section>
+      <h3>クラスに生徒を追加</h3>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault()
+          const f = e.target
+          if (
+            await send('/teacher/roster', {
+              group: f.classroom.value,
+              names: f.names.value.trim().split(/[,、\s]+/),
+            })
+          )
+            f.names.value = ''
+        }}
+      >
+        <input name="classroom" required placeholder="クラス名" />
+        <textarea
+          name="names"
+          required
+          placeholder="匿名ID（空白区切り） S01 S02"
+        />
+        <button className="go">登録</button>
+      </form>
+      <details>
+        <summary>学習コード一覧（{data.roster.length}人）</summary>
+        {data.roster.map((u) => (
+          <p key={u.id}>
+            {u.group} ／ {u.name}　<code>{u.code}</code>
+          </p>
+        ))}
+      </details>
+    </section>
   )
 }

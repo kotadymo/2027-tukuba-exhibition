@@ -324,10 +324,12 @@ def advance(db, work, action):
 def view(db, w):
     t = db.get(Task, w.task)
     purpose = db.get(Material, t.items[0]).question.get("purpose", "learn")
+    distribution = db.get(Distribution, t.id)
     main = [a for a in w.answers if not a["review"]]
     result = {
         "id": w.id,
         "title": t.title,
+        "ask_confidence": bool(distribution and distribution.conditions.get("confidence")),
         "purpose": purpose,
         "due": t.due,
         "status": w.status,

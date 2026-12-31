@@ -145,8 +145,14 @@ function MapPanel({ m, read, answers, title }) {
   )
 }
 
-export function Quality({ data, read, openMaterial }) {
-  const [group, setGroup] = useState('')
+export function Quality({
+  data,
+  read,
+  openMaterial,
+  initialGroup,
+  projection,
+}) {
+  const [group, setGroup] = useState(initialGroup || '')
   const [selected, setSelected] = useState(null)
   const [cutoff, setCutoff] = useState(50)
   const [minimum, setMinimum] = useState(5)
@@ -180,6 +186,68 @@ export function Quality({ data, read, openMaterial }) {
     })
     .sort((a, b) => Number(b.flag) - Number(a.flag))
   const current = items.find((v) => v.m.id === selected) || items[0]
+  if (projection)
+    return (
+      <section>
+        <h3>授業で使う教材を選ぶ</h3>
+        <label>
+          クラス　
+          <select
+            aria-label="投影クラス"
+            value={group}
+            onChange={(e) => {
+              setGroup(e.target.value)
+              setSelected(null)
+            }}
+          >
+            {[...new Set(data.roster.map((u) => u.group))].map((g) => (
+              <option key={g}>{g}</option>
+            ))}
+          </select>
+        </label>
+        {!current ? (
+          <p>
+            回答のある教材がありません。生徒が回答すると、授業で投影できます。
+          </p>
+        ) : (
+          <>
+            <label>
+              教材　
+              <select
+                aria-label="投影教材"
+                value={current.m.id}
+                onChange={(e) => setSelected(+e.target.value)}
+              >
+                {items.map(({ m }) => (
+                  <option key={m.id} value={m.id}>
+                    #{m.id} 第{m.revision}版　{m.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p>
+              問題画像 → 初回位置 → ヒートマップ → 正解領域 → 理由・解説 →
+              ほかの危険
+            </p>
+            <p>
+              投影画面を開いてから共有し、共有を止めてから終了してください。
+            </p>
+            <Discussion
+              projection
+              key={group + '-' + current.m.id}
+              current={current}
+              read={read}
+              notes={notes}
+            />
+            <Snapshot
+              key={current.m.id}
+              path={'/teacher/image/' + current.m.id}
+              read={read}
+            />
+          </>
+        )}
+      </section>
+    )
   return (
     <section>
       <h3>教材別の回答とタップ位置</h3>
@@ -193,29 +261,32 @@ export function Quality({ data, read, openMaterial }) {
           <option key={g}>{g}</option>
         ))}
       </select>
-      <p>
-        初回または理由が{' '}
-        <select
-          value={minimum}
-          aria-label="最低回答数"
-          onChange={(e) => setMinimum(+e.target.value)}
-        >
-          {[1, 5, 10, 20].map((n) => (
-            <option key={n}>{n}</option>
-          ))}
-        </select>{' '}
-        件以上で正答率{' '}
-        <select
-          value={cutoff}
-          aria-label="要確認の閾値"
-          onChange={(e) => setCutoff(+e.target.value)}
-        >
-          {[30, 40, 50, 60, 70, 80].map((n) => (
-            <option key={n}>{n}</option>
-          ))}
-        </select>{' '}
-        % 未満を「要確認」とします。教材の不備を示す判定ではありません。
-      </p>
+      <details>
+        <summary>要確認の判定条件</summary>
+        <p>
+          初回または理由が{' '}
+          <select
+            value={minimum}
+            aria-label="最低回答数"
+            onChange={(e) => setMinimum(+e.target.value)}
+          >
+            {[1, 5, 10, 20].map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>{' '}
+          件以上で正答率{' '}
+          <select
+            value={cutoff}
+            aria-label="要確認の閾値"
+            onChange={(e) => setCutoff(+e.target.value)}
+          >
+            {[30, 40, 50, 60, 70, 80].map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>{' '}
+          % 未満を「要確認」とします。教材の不備を示す判定ではありません。
+        </p>
+      </details>
       {!current ? (
         <p>対象の回答はありません。</p>
       ) : (
