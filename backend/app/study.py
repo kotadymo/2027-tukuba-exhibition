@@ -3,6 +3,7 @@
 import os
 import secrets
 from datetime import datetime, timezone
+from typing import ClassVar
 
 from fastapi import Depends, Header, HTTPException
 from sqlalchemy import JSON, ForeignKey, LargeBinary, UniqueConstraint, select
@@ -59,6 +60,21 @@ class Task(Base):
     items: Mapped[list] = mapped_column(JSON)
 
 
+class Distribution(Base):
+    __tablename__ = "study_distribution"
+    task: Mapped[int] = mapped_column(ForeignKey("study_tasks.id"), primary_key=True)
+    state: Mapped[str] = mapped_column(default="open")
+    conditions: Mapped[dict] = mapped_column(JSON, default=dict)
+    changes: Mapped[list] = mapped_column(JSON, default=list)
+    version: Mapped[int] = mapped_column(default=1)
+    __mapper_args__: ClassVar[dict] = {"version_id_col": version}
+
+
+def available(db, w):
+    d = db.get(Distribution, w.task)
+    return not d or d.state == "open"
+
+
 class Work(Base):
     __tablename__ = "study_work"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -69,7 +85,7 @@ class Work(Base):
     answers: Mapped[list] = mapped_column(JSON, default=list)
     completed: Mapped[str | None]
     version: Mapped[int] = mapped_column(default=1)
-    __mapper_args__ = {"version_id_col": version}
+    __mapper_args__: ClassVar[dict] = {"version_id_col": version}
     __table_args__ = (UniqueConstraint("learner", "task"),)
 
 
@@ -116,6 +132,9 @@ def learner(authorization: str = Header(""), db=Depends(session)):
 def owned(db, user, wid):
     work = db.get(Work, wid)
     check(work and work.learner == user.id, "課題がありません", 404)
+    check(
+        available(db, work), "配信停止または取消済みです。再読み込みしてください", 409
+    )
     return work
 
 
@@ -161,7 +180,12 @@ def advance(db, work, action):
     at = now()
     answers = list(work.answers)
     op = action.op
-    if work.status == "active" and answers and not answers[-1].get("answered"):
+    if (
+        work.status == "active"
+        and answers
+        and not answers[-1].get("answered")
+        and "pending" not in answers[-1]
+    ):
         last = dict(answers[-1])
         for name in ("visible", "engaged"):
             if getattr(action, name, None) is not None:
@@ -266,7 +290,20 @@ def advance(db, work, action):
             ]
         elif op == "reason":
             check(hit and a["choice"] is None and action.choice is not None)
-            a.update(choice=action.choice, answered=at)
+            check("pending" not in a)
+            d = db.get(Distribution, work.task)
+            if d and d.conditions.get("confidence"):
+                a.update(pending=action.choice, reason_at=at)
+            else:
+                a.update(choice=action.choice, answered=at)
+        elif op == "confidence":
+            check("pending" in a and action.confidence is not None)
+            a.update(
+                choice=a.pop("pending"),
+                answered=a["reason_at"],
+                confidence=action.confidence,
+                confidence_at=at,
+            )
         elif op == "next":
             check(a["choice"] is not None)
             if a["review"] or len(answers) == len(task.items):
@@ -311,6 +348,8 @@ def view(db, w):
         result.pop("first")
     if w.status == "new" and purpose == "learn":
         result["options"] = t.items
+        d = db.get(Distribution, t.id)
+        result["captions"] = d.conditions.get("captions", {}) if d else {}
     if w.status != "active":
         return result
     a = w.answers[-1]
@@ -318,6 +357,8 @@ def view(db, w):
     result.update(
         item=a["item"], review=a["review"], tries=len(a["taps"]), hint=a.get("hint")
     )
+    if "pending" in a:
+        result["needs_confidence"] = True
     if a["taps"]:
         result["marker"] = {k: a["taps"][-1][k] for k in ("x", "y")}
     if a["taps"] and (purpose in ("pre", "post") or a["taps"][-1]["hit"]):
@@ -325,7 +366,10 @@ def view(db, w):
         if a["correct"]:
             choices.reverse()
         result.update(choices=choices, box=target(q), boxes=q.get("boxes", [target(q)]))
-        if purpose in ("pre", "post"):
+        if "pending" in a:
+            result.pop("box")
+            result.pop("boxes")
+        elif purpose in ("pre", "post"):
             result.pop("box")
             result.pop("boxes")
             result["recorded"] = a["choice"] is not None

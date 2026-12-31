@@ -1,3 +1,4 @@
+import Discussion from './Discussion.jsx'
 import { useState, useEffect } from 'react'
 import { Snapshot } from './StudyPage.jsx'
 
@@ -265,6 +266,12 @@ export function Quality({ data, read, openMaterial }) {
           <h3>
             教材 #{current.m.id}　{current.m.label}
           </h3>
+          <Discussion
+            key={group + '-' + current.m.id}
+            current={current}
+            notes={notes}
+            read={read}
+          />
           <button onClick={() => openMaterial(current.m.root)}>
             教材と改訂履歴を見る
           </button>

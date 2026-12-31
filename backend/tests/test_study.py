@@ -140,8 +140,8 @@ class StudyTests(unittest.TestCase):
         for i, u in enumerate(roster[:31]):
             path = f"work/{i + 1}"
 
-            def step(op, v, **args):
-                return self.call(path, dict(op=op, version=v, **args), u["code"])
+            def step(op, v, path=path, code=u["code"], **args):
+                return self.call(path, dict(op=op, version=v, **args), code)
 
             step("start", 1)
             if i >= 25:
@@ -353,19 +353,154 @@ class StudyTests(unittest.TestCase):
         self.assertEqual(result["reviews"], [])
         self.assertEqual(result["completed"], done["completed"])
         self.assertEqual(result["first"], 0)
-        self.call("work/1", dict(version=12, op="review", item=1), code, 422)
+        review_rows = [
+            r
+            for r in csv.DictReader(io.StringIO(self.call("teacher/export")))
+            if r["review"] == "True"
+        ]
+        self.assertEqual(review_rows[-1]["source_material"], "1")
+        self.call("work/1", {"version": 12, "op": "review", "item": 1}, code, 422)
 
     def test_batch_exclusion(self):
         items = [
-            dict(source=c["source"], excluded="重複")
+            {"source": c["source"], "excluded": "重複"}
             for c in self.call("teacher/candidates")["items"]
         ]
-        self.call("teacher/exclude-batch", dict(items=[items[0], items[0]]), status=422)
+        self.call("teacher/exclude-batch", {"items": [items[0], items[0]]}, status=422)
         self.call(
             "teacher/exclude-batch",
-            dict(items=[items[0], dict(items[1], excluded="")]),
+            {"items": [items[0], dict(items[1], excluded="")]},
             status=422,
         )
         self.assertEqual(self.call("teacher/candidates")["raw"], 3)
-        self.assertEqual(self.call("teacher/exclude-batch", dict(items=items[:2])), 2)
+        self.assertEqual(self.call("teacher/exclude-batch", {"items": items[:2]}), 2)
         self.assertEqual(self.call("teacher/candidates")["raw"], 1)
+
+    def test_distribution_and_confidence(self):
+        key = self.prepare()[0]["code"]
+        self.assertTrue(self.call("work/1/preview/1", key=key))
+        self.call("work/1/preview/2", key=key, status=403)
+        self.call("teacher/tasks/1", {"version": 1, "state": "paused"})
+        self.assertFalse(self.call("me", key=key)["works"])
+        self.call("work/1", {"version": 1, "op": "start"}, key, 409)
+        self.call("teacher/tasks/1", {"version": 1, "state": "open"}, status=409)
+        self.call("teacher/tasks/1", {"version": 2, "state": "open"})
+        self.call("teacher/tasks/1", {"version": 3, "due": "2098-01-01T00:00:00Z"})
+        self.call("teacher/tasks/1", {"version": 4, "state": "cancelled"})
+        self.call("teacher/tasks/1", {"version": 5, "state": "open"}, status=422)
+        self.call(
+            "teacher/tasks",
+            {
+                "group": "A",
+                "title": "secret-topic",
+                "items": [1],
+                "confidence": True,
+                "cohort": "secret-cohort",
+                "due": "2099-01-01T00:00:00Z",
+            },
+        )
+
+        def step(v, op, status=200, **args):
+            return self.call("work/36", dict(version=v, op=op, **args), key, status)
+
+        step(1, "start")
+        q = step(2, "tap", x=0.3, y=0.25)
+        a = step(3, "reason", choice=q["choices"].index("工具の色が明るいため"))
+        self.assertTrue(a["needs_confidence"])
+        for field in ("correct", "explanation", "choice", "pending", "boxes"):
+            self.assertNotIn(field, a)
+        step(4, "reason", 422, choice=1)
+        step(4, "next", 422)
+        self.assertIn("explanation", step(4, "confidence", confidence="high"))
+        step(5, "next")
+        row = list(csv.DictReader(io.StringIO(self.call("teacher/export"))))[35]
+        self.assertEqual(
+            (row["confidence"], row["timing_quality"]), ("high", "missing")
+        )
+        for file in ["analysis", "anonymous"]:
+            response = self.client.get(
+                "/api/study/teacher/" + file + ".zip",
+                headers={"Authorization": "Bearer test-key"},
+            )
+            with zipfile.ZipFile(io.BytesIO(response.content)) as z:
+                self.assertIn(b"1,learn,1,0,1,0,0,1", z.read("quadrants.csv"))
+                if file == "anonymous":
+                    self.assertEqual(
+                        set(z.namelist()), {"quadrants.csv", "quadrants.svg"}
+                    )
+                    for name in z.namelist():
+                        self.assertNotIn(b"secret", z.read(name))
+                else:
+                    c = json.loads(z.read("conditions.json"))[0]["conditions"]
+                    self.assertEqual(c["cohort"], "secret-cohort")
+                    self.assertEqual(c["materials"][0]["revision"], 1)
+
+    def test_evaluation_lock(self):
+        c = self.call("teacher/candidates")["items"][0]
+        self.call(
+            "teacher/candidates/" + str(c["id"]),
+            {"source": c["source"], "purpose": "post"},
+        )
+        self.call("teacher/roster", {"group": "A", "names": ["id"]})
+        self.call(
+            "teacher/tasks",
+            {
+                "group": "A",
+                "title": "t",
+                "items": [1],
+                "purpose": "post",
+                "confidence": True,
+                "due": "2099-01-01T00:00:00Z",
+            },
+        )
+        key = self.call("teacher/dashboard")["roster"][0]["code"]
+        self.call("work/1/preview/1", key=key, status=403)
+        self.call("work/1", {"op": "start", "version": 1}, key)
+        self.call(
+            "teacher/tasks/1", {"version": 2, "due": "2098-01-01T00:00:00Z"}, status=422
+        )
+        self.call("work/1", {"op": "tap", "version": 2, "x": 0.5, "y": 0.5}, key)
+        pending = self.call("work/1", {"op": "reason", "version": 3, "choice": 0}, key)
+        done = self.call(
+            "work/1", {"op": "confidence", "version": 4, "confidence": "low"}, key
+        )
+        self.assertTrue(done["recorded"])
+        for row in (pending, done):
+            for field in ("score", "first", "boxes", "correct", "explanation"):
+                self.assertNotIn(field, row)
+
+    def test_duplicate_video(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from app.database import AlertFrame, Video
+
+        with (
+            TemporaryDirectory() as directory,
+            patch("app.study_materials.VIDEOS_DIR", Path(directory)),
+        ):
+            with self.case.session_factory() as db:
+                for frame in db.query(AlertFrame):
+                    name = str(frame.id) + ".mp4"
+                    (Path(directory) / name).write_bytes(b"duplicate")
+                    db.add(
+                        Video(
+                            id=frame.id,
+                            name=name,
+                            original_filename=name,
+                            stored_filename=name,
+                            file_size=9,
+                        )
+                    )
+                    frame.video_id = frame.id
+                db.commit()
+            a, b, _ = self.call("teacher/candidates")["items"]
+            self.call(
+                "teacher/candidates/" + str(a["id"]),
+                {"source": a["source"], "purpose": "learn"},
+            )
+            self.call(
+                "teacher/candidates/" + str(b["id"]),
+                {"source": b["source"], "purpose": "pre"},
+                status=422,
+            )

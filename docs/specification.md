@@ -401,7 +401,7 @@ Frontend に以下を表示する。
 **旧v0.6.0 SQLiteは、危険理由マスター等が不足する場合に限り、明示的な手順で初期化する。旧ルールの危険理由文を自動移行する必要はない。**
 
 - **起動のたびにDBを消すことは禁止。** 既存DBが古い場合は初期化の必要性を画面／ログで明示し、READMEの手順に従い担当者が明示的に初期化する。
-- v0.7.0スキーマに対しては`batch_jobs`・`batch_job_videos`と`alert_events.batch_job_id`を追加する。安全学習ではさらに8個の `study_` テーブルを作成し、既存アラート・画像・登録データを保持する。
+- v0.7.0スキーマに対しては`batch_jobs`・`batch_job_videos`と`alert_events.batch_job_id`を追加する。安全学習ではさらに9個の `study_` テーブルを作成し、既存アラート・画像・登録データを保持する。
 - 起動時に`pending`／`running`ジョブを`interrupted`へ更新する。ジョブを自動再開しない。
 - `data/app.db`を消すとアラートJPEG、検出情報、履歴、ルール、モデル／動画の登録メタデータ、研究用教材と学習履歴を失う。必要なら削除前にDBを別名で保存する。
 - `data/models/`・`data/videos/`の実ファイルは自動削除しない。ただしDB初期化後はファイルを再登録しなければ一覧に戻らない。
@@ -447,9 +447,9 @@ Raspberry Pi／reCamera／RTSP、複数カメラ、マルチGPU、TensorRT、接
 | 展示サーバーと学習専用サーバー | `backend/main.py`、`backend/app/main.py`、`backend/study_main.py` |
 | 映像・推論・一括処理 | `backend/app/` の `runtime.py`、`insta360_source.py`、`inference.py`、`batch_jobs.py` |
 | 発報・教材候補・DB | 同ディレクトリの `alert_storage.py`、`education.py`、`database.py` |
-| 学習・教材管理・模擬データ | 同ディレクトリの `study.py`、`study_api.py`、`study_materials.py`、`study_demo.py` |
+| 学習・教材管理・模擬データ | 同ディレクトリの `study.py`、`study_api.py`、`study_materials.py`、`study_demo.py`、`study_results.py` |
 | 起動・表示設定 | `frontend/src/main.jsx`、`App.jsx`、`design/` |
-| 展示と安全学習 | `frontend/src/components/` の `QuizPage.jsx`、`StudyPage.jsx`、`Teacher.jsx`、`Materials.jsx`、`Analysis.jsx`、`Insights.jsx`、`studyMetrics.js` |
+| 展示と安全学習 | `frontend/src/components/` の `QuizPage.jsx`、`StudyPage.jsx`、`Teacher.jsx`、`Materials.jsx`、`Analysis.jsx`、`Insights.jsx`、`Discussion.jsx`、`studyMetrics.js` |
 | 退避・復元 | `backend/study_backup.py` |
 
 ## 13. 展示機能 v0.7.0 の改修経緯（当時の計画）
@@ -675,5 +675,6 @@ Google Material Design 3を全画面のデザイン基準とし、React／MUIの
 
 - [安全学習の詳細仕様](study.md) に、教材用途、配信、復習、教材改訂、支援記録、APIとデータ項目を記載する。
 - 展示クイズは判定規則に対応する候補を直接使用する。安全学習では承認済みの版を指定するため、元のアラートを削除しても配信済みの教材と回答は残る。
+- 学習問題の画像選択、任意設定の自信度、配信管理、初回位置と理由の四象限分析、6段階のKYT投影、配信時条件の保存と匿名集計に対応する。
 - 教員はタップ分布や危険報告を参照して教材を修正できる。システムによる検知ルールの自動更新、モデルの再学習、予定時刻の自動通知は実装していない。
 - [動作検証](verification.md) は合成画像と模擬データによる機能確認。実映像の検出精度、教員の負担軽減、生徒の学習効果は別途検証する。

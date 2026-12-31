@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { metrics } from '../src/components/studyMetrics.js'
+import { metrics, quadrants } from '../src/components/studyMetrics.js'
 const correct = { taps: [{ hit: true }], correct: 1, choice: 1, seconds: 5 }
 const wrong = {
   taps: [{ hit: false }, { hit: true }],
@@ -32,4 +32,19 @@ test('small samples and threshold equality do not raise a warning', () => {
   assert.equal(metrics([wrong, correct], 2, 60).flag, true)
   assert.equal(metrics([wrong, wrong, wrong, wrong, wrong]).flag, true)
   assert.equal(metrics([]).median, '—')
+})
+
+test('quadrants use the first tap and exclude reviews and provisional choices', () => {
+  assert.deepEqual(
+    quadrants([
+      correct,
+      { ...correct, choice: 0 },
+      { ...wrong, choice: 1 },
+      { ...wrong, confidence: 'high' },
+      { ...wrong, confidence: 'high', review: true },
+      { ...correct, choice: null, pending: 1 },
+      { ...correct, taps: [] },
+    ]),
+    { cells: [1, 1, 1, 1], total: 4, highErrors: 1 },
+  )
 })

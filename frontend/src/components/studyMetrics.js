@@ -36,3 +36,16 @@ export function metrics(answers, minimum = 5, cutoff = 50) {
     flag: low(taps, first) || low(reasons, correct),
   }
 }
+
+export function quadrants(rows) {
+  const cells = [0, 0, 0, 0]
+  let highErrors = 0,
+    total = 0
+  for (const row of rows) {
+    if (row.review || row.choice == null || !row.taps.length) continue
+    cells[(first(row) ? 0 : 2) + (correct(row) ? 0 : 1)]++
+    if (!correct(row) && row.confidence === 'high') highErrors++
+    total++
+  }
+  return { cells, total, highErrors }
+}

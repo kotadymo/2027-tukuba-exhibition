@@ -59,6 +59,20 @@ function Assign({ data, send, read }) {
               group: f.classroom.value,
               title: f.topic.value,
               purpose: mode,
+              confidence: f.confidence.checked,
+              cohort: f.cohort.value,
+              assistance: f.assistance.value,
+              captions:
+                mode === 'learn'
+                  ? Object.fromEntries(
+                      new FormData(f)
+                        .getAll('items')
+                        .map((id) => [
+                          id,
+                          f.elements.namedItem('caption-' + id).value.trim(),
+                        ]),
+                    )
+                  : {},
               due: new Date(f.due.value).toISOString(),
               items: new FormData(f).getAll('items').map(Number),
             })
@@ -80,6 +94,16 @@ function Assign({ data, send, read }) {
               </option>
             ))}
           </select>
+          <label>
+            <input type="checkbox" name="confidence" />
+            理由回答後に自信度を尋ねる
+          </label>
+          <input name="cohort" maxLength={80} placeholder="実験群（任意）" />
+          <input
+            name="assistance"
+            maxLength={200}
+            placeholder="支援条件（任意）"
+          />
           <input name="topic" required placeholder="課題名" />
           <label>
             期限
@@ -96,6 +120,13 @@ function Assign({ data, send, read }) {
                       　{m.label}
                     </label>
                   </summary>
+                  {mode === 'learn' && (
+                    <input
+                      maxLength={50}
+                      name={'caption-' + m.id}
+                      placeholder="生徒向け作業名（正解を書かない）"
+                    />
+                  )}
                   <Preview read={read} material={m} />
                 </details>
               ))}
@@ -109,6 +140,102 @@ function Assign({ data, send, read }) {
   )
 }
 
+function Manage({ data, send }) {
+  return (
+    <section>
+      <h3>配信管理</h3>
+      <p>停止中は生徒の一覧から非表示になります。取消後も記録は残ります。</p>
+      {data.tasks
+        .filter((t) => !t.simulated)
+        .map((t) => {
+          const update = (body) =>
+            send('/teacher/tasks/' + t.id, { version: t.version, ...body })
+          const c = t.conditions
+          return (
+            <details key={t.id}>
+              <summary>
+                {t.group} ／ {t.title}　
+                {
+                  { open: '配信中', paused: '停止中', cancelled: '取消済み' }[
+                    t.state
+                  ]
+                }
+                　期限 {date(t.due)}
+              </summary>
+              <p>
+                実験群 {c.cohort || '—'} ／ 支援 {c.assistance || '—'} ／ 自信度{' '}
+                {c.confidence ? 'あり' : 'なし'}
+              </p>
+              {c.materials?.map((m) => (
+                <p key={m.id}>
+                  教材 #{m.id} 第{m.revision}版 ／{' '}
+                  {m.inference?.model || 'モデル不明'} ／ 信頼度閾値{' '}
+                  {m.inference?.confidence ?? '不明'} ／ IoU{' '}
+                  {m.inference?.iou_threshold ?? '不明'} ／{' '}
+                  {m.inference?.rule || 'ルール不明'} ／{' '}
+                  {m.digest ? '動画照合済み' : '動画内容の照合なし'}
+                </p>
+              ))}
+              {t.state !== 'cancelled' && (
+                <>
+                  {c.locked ? (
+                    <p>評価開始済み・期限固定</p>
+                  ) : (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        update({
+                          due: new Date(e.target.deadline.value).toISOString(),
+                        })
+                      }}
+                    >
+                      <input
+                        aria-label="新しい期限"
+                        name="deadline"
+                        type="datetime-local"
+                        required
+                      />
+                      <button>期限変更</button>
+                    </form>
+                  )}
+                  <button
+                    onClick={() =>
+                      update({ state: t.state === 'open' ? 'paused' : 'open' })
+                    }
+                  >
+                    {t.state === 'open' ? '配信停止' : '配信再開'}
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          t.title + ' の配信を取り消します。再開できません。',
+                        )
+                      )
+                        update({ state: 'cancelled' })
+                    }}
+                  >
+                    配信取消
+                  </button>
+                </>
+              )}
+              {t.changes.map((v, i) => (
+                <p key={i}>
+                  {date(v.at)} ／{' '}
+                  {
+                    { open: '配信中', paused: '停止中', cancelled: '取消済み' }[
+                      v.state
+                    ]
+                  }{' '}
+                  ／ 期限 {date(v.due)}
+                </p>
+              ))}
+            </details>
+          )
+        })}
+    </section>
+  )
+}
 function Preview({ read, material: m }) {
   const [open, setOpen] = useState(false)
   return (
@@ -423,6 +550,14 @@ export default function Teacher(props) {
   const { data, send, read } = props
   const [tab, setTab] = useState(0)
   const [root, setRoot] = useState(null)
+  const ids = new Set(
+    data.tasks.filter((t) => t.state === 'open').map((t) => t.id),
+  )
+  const active = {
+    ...data,
+    tasks: data.tasks.filter((t) => ids.has(t.id)),
+    works: data.works.filter((w) => ids.has(w.task)),
+  }
   const reports = data.notes.filter((n) => n.item)
   return (
     <>
@@ -461,12 +596,13 @@ export default function Teacher(props) {
               </button>
             </div>
           )}
-          {tab === 0 && <Overview {...props} />}
+          {tab === 0 && <Overview {...props} data={active} />}
           {tab === 1 && <Candidates {...props} />}
           {tab === 4 && <Library {...props} root={root} />}
           {tab === 7 && (
             <Quality
               {...props}
+              data={active}
               openMaterial={(id) => {
                 setRoot(id)
                 setTab(4)
@@ -474,9 +610,14 @@ export default function Teacher(props) {
               }}
             />
           )}
-          {tab === 5 && <Analysis data={data} />}
+          {tab === 5 && <Analysis data={active} />}
           {tab === 6 && <Simulation {...props} />}
-          {tab === 2 && <Assign {...props} />}
+          {tab === 2 && (
+            <>
+              <Assign {...props} />
+              <Manage {...props} />
+            </>
+          )}
           {tab === 3 && (
             <>
               <p>報告 {reports.length} 件</p>

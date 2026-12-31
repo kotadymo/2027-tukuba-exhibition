@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from .study import (
+    Distribution,
     Learner,
     Material,
     Note,
@@ -21,8 +22,10 @@ from .study import (
     Task,
     Work,
     advance,
+    available,
     check,
     learner,
+    now,
     owned,
     session,
     target,
@@ -31,8 +34,9 @@ from .study import (
 )
 from .study_demo import Simulation
 from .study_demo import router as demo_router
-from .study_materials import Purpose
+from .study_materials import Purpose, fingerprint, video_index
 from .study_materials import router as materials_router
+from .study_results import write_results
 
 router = APIRouter(prefix="/api/study")
 admin = APIRouter(prefix="/teacher", dependencies=[Depends(teacher)])
@@ -47,7 +51,17 @@ class Roster(Input):
     names: list[str] = Field(min_length=1, max_length=200)
 
 
+class Manage(Input):
+    version: int
+    state: Literal["open", "paused", "cancelled"] | None = None
+    due: AwareDatetime | None = None
+
+
 class Assignment(Input):
+    confidence: bool = False
+    cohort: str = Field(default="", max_length=80)
+    assistance: str = Field(default="", max_length=200)
+    captions: dict[int, str] = Field(default_factory=dict, max_length=3)
     purpose: Purpose = "learn"
     group: str
     title: str = Field(min_length=1, max_length=100)
@@ -58,7 +72,10 @@ class Assignment(Input):
 class Action(Input):
     visible: float | None = Field(default=None, ge=0, le=86400)
     engaged: float | None = Field(default=None, ge=0, le=86400)
-    op: Literal["start", "pause", "resume", "tap", "reason", "next", "review"]
+    op: Literal[
+        "start", "pause", "resume", "tap", "reason", "next", "review", "confidence"
+    ]
+    confidence: Literal["high", "medium", "low"] | None = None
     version: int
     x: float | None = Field(default=None, ge=0, le=1)
     y: float | None = Field(default=None, ge=0, le=1)
@@ -100,6 +117,8 @@ def register(data: Roster, db=Depends(session)):
 
 @admin.post("/tasks")
 def assign(data: Assignment, db=Depends(session)):
+    if db.bind.dialect.name == "sqlite":
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     check(not db.get(Simulation, data.group), "模擬クラスに配信できません")
     users = db.scalars(
         select(Learner).where(Learner.group == data.group).order_by(Learner.id)
@@ -129,6 +148,20 @@ def assign(data: Assignment, db=Depends(session)):
             for items in db.scalars(select(Task.items).where(Task.group == data.group))
             for mid in items
         }
+
+        known = video_index(db)
+
+        def recording(m):
+            key = m.question.get("capture")
+            if key not in known:
+                known[key] = fingerprint(key)
+            return {value for value in (key, known[key]) if value}
+
+        sources = set().union(*(recording(db.get(Material, i)) for i in prior_ids))
+        for m in materials:
+            key = recording(m)
+            check(not key.intersection(sources), "同じ撮影元の評価問題が重複しています")
+            sources.update(key)
         roots = {db.get(Material, mid).question.get("root", mid) for mid in prior_ids}
         check(
             all(m.question.get("root", m.id) not in roots for m in materials),
@@ -139,9 +172,66 @@ def assign(data: Assignment, db=Depends(session)):
     )
     db.add(task)
     db.flush()
+    check(
+        not data.captions
+        or (
+            data.purpose == "learn"
+            and all(
+                i in data.items and len(label) <= 50
+                for i, label in data.captions.items()
+            )
+        ),
+        "作業名を確認してください",
+    )
+    conditions = data.model_dump(mode="json")
+    conditions["materials"] = [
+        {
+            "id": m.id,
+            "revision": m.question.get("revision", 1),
+            "capture": m.question.get("capture"),
+            "digest": m.question.get("digest"),
+            "inference": m.question.get("inference"),
+            "boxes": m.question.get("boxes", [target(m.question)]),
+            "reason": m.reason,
+        }
+        for m in materials
+    ]
+    db.add(Distribution(task=task.id, conditions=conditions))
     db.add_all([Work(task=task.id, learner=u.id) for u in users])
     commit(db)
     return task.id
+
+
+@admin.post("/tasks/{tid}")
+def manage(tid: int, data: Manage, db=Depends(session)):
+    if db.bind.dialect.name == "sqlite":
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    t = db.get(Task, tid)
+    check(t and not t.group.startswith("模擬#"), "対象外の課題です")
+    d = db.get(Distribution, tid)
+    check((d.version if d else 0) == data.version, "再読み込みしてください", 409)
+    if not d:
+        d = Distribution(task=tid, state="open", changes=[])
+        db.add(d)
+    check(d.state != "cancelled", "取消済みです")
+    check((data.state is None) != (data.due is None))
+    previous = {"at": now(), "previous_due": t.due, "previous_state": d.state}
+    if data.due:
+        check(data.due.timestamp() > time.time(), "期限は未来に設定してください")
+        if db.get(Material, t.items[0]).question.get("purpose") in ("pre", "post"):
+            check(
+                not (d.conditions or {}).get("locked")
+                and not db.scalar(
+                    select(Work.id).where(Work.task == tid, Work.status != "new")
+                ),
+                "開始済みの評価課題の期限は変更できません",
+            )
+        t.due = data.due.isoformat()
+    else:
+        check(d.state != data.state)
+        d.state = data.state
+    d.changes = [*d.changes, {**previous, "due": t.due, "state": d.state}]
+    commit(db)
 
 
 @router.get("/me")
@@ -163,6 +253,7 @@ def mine(user=Depends(learner), db=Depends(session)):
             for w in db.scalars(
                 select(Work).where(Work.learner == user.id).order_by(Work.id.desc())
             )
+            if available(db, w)
         ],
     }
 
@@ -188,12 +279,35 @@ def plan(data: Plan, user=Depends(learner), db=Depends(session)):
 
 @router.post("/work/{wid}")
 def action(wid: int, data: Action, user=Depends(learner), db=Depends(session)):
+    if db.bind.dialect.name == "sqlite":
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     w = owned(db, user, wid)
+    if data.op == "start":
+        t = db.get(Task, w.task)
+        if db.get(Material, t.items[0]).question.get("purpose") in ("pre", "post"):
+            d = db.get(Distribution, t.id)
+            if not d:
+                db.add(Distribution(task=t.id, conditions={"locked": now()}))
+            elif not d.conditions.get("locked"):
+                d.conditions = {**d.conditions, "locked": now()}
     check(w.version == data.version, "回答は更新済みです。再読み込みしてください", 409)
     check((data.engaged or 0) <= (data.visible or 0), "計測値が不正です")
     advance(db, w, data)
     commit(db)
     return view(db, w)
+
+
+@router.get("/work/{wid}/preview/{mid}")
+def preview_work(wid: int, mid: int, user=Depends(learner), db=Depends(session)):
+    w = owned(db, user, wid)
+    check(w.status == "new" and mid in db.get(Task, w.task).items, "対象外です", 403)
+    m = db.get(Material, mid)
+    check(
+        m.question.get("purpose", "learn") == "learn",
+        "評価問題はプレビューできません",
+        403,
+    )
+    return base64.b64encode(m.image).decode()
 
 
 @router.get("/work/{wid}/image/{mid}")
@@ -231,6 +345,30 @@ def image(mid: int, db=Depends(session)):
     m = db.get(Material, mid)
     check(m and m.image, "教材がありません", 404)
     return base64.b64encode(m.image).decode()
+
+
+def distribution(db, t):
+    d = db.get(Distribution, t.id)
+    return {
+        "state": d.state if d else "open",
+        "version": d.version if d else 0,
+        "conditions": d.conditions if d else {},
+        "changes": d.changes if d else [],
+    }
+
+
+def timing(a, net):
+    if net is None:
+        return "incomplete"
+    if "visible" not in a or "engaged" not in a:
+        return "missing"
+    if a["visible"] > net + 2:
+        return "inconsistent"
+    if net - a["visible"] > 5:
+        return "hidden_or_gap"
+    if a["visible"] - a["engaged"] > 5:
+        return "idle"
+    return "ok"
 
 
 def work_row(w):
@@ -311,6 +449,7 @@ def dashboard(db=Depends(session)):
                 "due": t.due,
                 "assigned": t.assigned,
                 "items": t.items,
+                **distribution(db, t),
             }
             for t in db.scalars(select(Task).order_by(Task.id.desc()))
         ],
@@ -387,6 +526,11 @@ def export(db=Depends(session)):
             "location_seconds",
             "reason_seconds",
             "simulated",
+            "source_material",
+            "confidence",
+            "confidence_at",
+            "timing_quality",
+            "distribution_state",
         ]
     )
 
@@ -446,6 +590,11 @@ def export(db=Depends(session)):
                     if net is not None and loc is not None
                     else None,
                     u["group"].startswith("模擬#"),
+                    a.get("source"),
+                    a.get("confidence"),
+                    a.get("confidence_at"),
+                    timing(a, net),
+                    t["state"],
                 ]
             )
     return Response(out.getvalue().encode("utf-8-sig"), media_type="text/csv")
@@ -485,6 +634,14 @@ def kyt_export(db=Depends(session)):
     return Response(output.getvalue(), media_type="application/zip")
 
 
+@admin.get("/anonymous.zip")
+def anonymous_export(db=Depends(session)):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        write_results(z, dashboard(db), anonymous=True)
+    return Response(out.getvalue(), media_type="application/zip")
+
+
 @admin.get("/analysis.zip")
 def analysis_export(db=Depends(session)):
     data = dashboard(db)
@@ -520,6 +677,7 @@ def analysis_export(db=Depends(session)):
             }
         )
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        write_results(z, data)
         z.writestr("attempts.csv", export(db).body)
         for name, rows in [
             ("work", summaries),

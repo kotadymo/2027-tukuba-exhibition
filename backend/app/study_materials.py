@@ -1,5 +1,8 @@
 """Keep capture splits and accepted revisions independent of alert retention."""
 
+import hashlib
+import json
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends
@@ -8,7 +11,15 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .database import AlertFrame, AlertFrameDetection, Base, Video
+from .database import (
+    VIDEOS_DIR,
+    AlertEvent,
+    AlertFrame,
+    AlertFrameDetection,
+    Base,
+    BatchJob,
+    Video,
+)
 from .education import _candidate_from_row, _candidate_query, render_quiz_image
 from .study import Material, check, session, target, teacher
 
@@ -49,6 +60,10 @@ def query():
         _candidate_query()
         .outerjoin(Video, Video.id == AlertFrame.video_id)
         .add_columns(
+            AlertEvent.batch_job_id,
+            AlertEvent.matched_class_names_json,
+            AlertFrame.model_name_snapshot,
+            AlertFrame.model_id,
             AlertFrame.source_session_id,
             AlertFrame.captured_at,
             AlertFrame.video_id,
@@ -206,6 +221,87 @@ def exclude_batch(data: BatchReject, db=Depends(session)):
     return len(data.items)
 
 
+def inference(db, r):
+    job = db.get(BatchJob, r.batch_job_id) if r.batch_job_id else None
+    settings = json.loads(job.settings_json) if job else {}
+    return {
+        "model": r.model_name_snapshot or settings.get("model_name"),
+        "model_id": r.model_id or settings.get("model_id"),
+        "rule_id": r.rule_id,
+        "rule": r.rule_name_snapshot,
+        "matched": json.loads(r.matched_class_names_json or "null"),
+        "batch": r.batch_job_id,
+        **{
+            k: settings.get(k)
+            for k in (
+                "confidence",
+                "iou_threshold",
+                "imgsz",
+                "effective_device",
+                "rules",
+            )
+        },
+    }
+
+
+def fingerprint(key):
+    if not key or not key.startswith("video:"):
+        return None
+    name = key[6:]
+    if not name or Path(name).name != name:
+        return None
+    path = VIDEOS_DIR / name
+    if path.is_symlink():
+        return None
+    try:
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+    except OSError:
+        return None
+
+
+def video_index(db):
+    return {
+        q["capture"]: q["digest"]
+        for q in db.scalars(select(Material.question))
+        if q.get("digest") and q.get("capture")
+    }
+
+
+def protect_split(db, q):
+    key = q.get("capture")
+    if not key:
+        return
+    known = video_index(db) if key.startswith("video:") else {}
+    digest = q.get("digest") or known.get(key) or fingerprint(key)
+    q["digest"] = digest
+    keys = [key]
+    if digest:
+        keys.append("sha256:" + digest)
+        # Older approvals may have only a filename. Compare available originals.
+        for prior in db.scalars(
+            select(Split).where(
+                Split.capture.startswith("video:"), Split.purpose != q["purpose"]
+            )
+        ):
+            check(
+                (known.get(prior.capture) or fingerprint(prior.capture)) != digest,
+                "同一内容の動画が別用途で承認済みです",
+            )
+    for value in keys:
+        split = db.get(Split, value)
+        if split:
+            check(
+                split.purpose == q["purpose"],
+                "同じ撮影元または同一内容の動画が別用途で承認済みです",
+            )
+        else:
+            db.add(Split(capture=value, purpose=q["purpose"]))
+
+
 def stage(db, eid, data, rows):
     members = set(data.group or [data.source])
     check(data.source in members, "代表画像が不正です")
@@ -219,13 +315,8 @@ def stage(db, eid, data, rows):
     check(r, "候補がありません", 409)
     q = _candidate_from_row(r)
     key = capture(r)
-    split = db.get(Split, key)
-    if not data.excluded:
-        if split:
-            check(split.purpose == data.purpose, "この撮影元は別用途で承認済みです")
-        else:
-            db.add(Split(capture=key, purpose=data.purpose))
     q.update(
+        inference=inference(db, r),
         frame=f"{r.frame_id}/{r.captured_at.isoformat()}",
         capture=key,
         captured=r.captured_at.isoformat(),
@@ -234,6 +325,8 @@ def stage(db, eid, data, rows):
         revision=1,
         seconds=data.seconds,
     )
+    if not data.excluded:
+        protect_split(db, q)
     try:
         image = render_quiz_image(db, eid)
     except (LookupError, ValueError):
@@ -252,6 +345,8 @@ def stage(db, eid, data, rows):
 
 @router.post("/materials/{mid}/revise")
 def revise(mid: int, data: Revision, db=Depends(session)):
+    if db.bind.dialect.name == "sqlite":
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     old = db.get(Material, mid)
     check(old and old.image, "元の画像がありません", 404)
     check(not old.question.get("archived"), "最新版を選択してください", 409)
@@ -263,13 +358,9 @@ def revise(mid: int, data: Revision, db=Depends(session)):
         data.correct_reason.split() != data.wrong_reason.split(),
         "正答と誤答は別の文章にしてください",
     )
-    q = old.question
-    if not data.excluded and q.get("capture"):
-        split = db.get(Split, q["capture"])
-        if split:
-            check(split.purpose == q["purpose"], "撮影元の用途が一致しません")
-        else:
-            db.add(Split(capture=q["capture"], purpose=q["purpose"]))
+    q = dict(old.question)
+    if not data.excluded:
+        protect_split(db, q)
     old.question = {**q, "archived": True}
     revised = {
         **q,

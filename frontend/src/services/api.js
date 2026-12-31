@@ -21,7 +21,9 @@ export async function apiRequest(path, options = {}) {
   })
   const payload = response.status === 204 ? null : await response.json().catch(() => null)
   if (!response.ok) {
-    throw new Error(errorMessage(payload, `API エラー (${response.status})`))
+    const error = new Error(errorMessage(payload, `API エラー (${response.status})`))
+    error.status = response.status
+    throw error
   }
   return payload
 }

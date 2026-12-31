@@ -647,3 +647,12 @@
   width: 24px;
   height: 24px;
 }
+
+.study .matrix,.study .scene-list {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+.study .matrix>div,.study .scene-list>div {padding:14px;background:rgba(65,122,155,.1);border-radius:16px;min-width:0;overflow-wrap:anywhere}
+.study .matrix strong,.study .matrix progress {display:block;width:100%;margin-top:6px}
+.study .matrix progress {accent-color:#08796d}
+.study .scene-list {grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
+.study.kyt-screen {width:100%;max-width:none;margin:auto;padding:1rem;text-align:center;font-size:clamp(1rem,2vw,2rem)}
+.study.kyt-screen .photo-scroll {width:min(100%,95vh);margin:auto;max-height:56vh;overflow:auto}
+.study.kyt-screen footer {display:flex;justify-content:center;gap:1rem;position:sticky;bottom:0;background:inherit;padding:.6rem}

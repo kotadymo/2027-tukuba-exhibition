@@ -276,11 +276,13 @@ function Question({ work: w, send, read, act: submit }) {
               : w.choice === w.correct
                 ? '理由は正解です'
                 : '理由を確認しましょう'
-            : w.choices
-              ? 'なぜ危険ですか？'
-              : w.tries
-                ? 'もう一度、危険箇所を選んでください'
-                : '危険箇所をタップしてください'}
+            : w.needs_confidence
+              ? '選んだ理由にどのくらい自信がありますか？'
+              : w.choices
+                ? 'なぜ危険ですか？'
+                : w.tries
+                  ? 'もう一度、危険箇所を選んでください'
+                  : '危険箇所をタップしてください'}
       </h2>
       <Snapshot
         key={w.item}
@@ -337,6 +339,20 @@ function Question({ work: w, send, read, act: submit }) {
                 {w.review || w.index === w.total ? '完了する' : '次の問題'}
               </button>
             </>
+          ) : w.needs_confidence ? (
+            ['自信がある', '少し自信がある', '自信がない'].map((label, i) => (
+              <button
+                className="choice"
+                key={label}
+                onClick={() =>
+                  act(w, 'confidence', {
+                    confidence: ['high', 'medium', 'low'][i],
+                  })
+                }
+              >
+                {label}
+              </button>
+            ))
           ) : (
             w.choices?.map((s, i) => (
               <button
@@ -512,14 +528,20 @@ function Student({ data, send, read }) {
               {w.options?.length > 1 && (
                 <details>
                   <summary>最初に解く問題を選ぶ</summary>
-                  {w.options.map((item) => (
-                    <button
-                      key={item}
-                      onClick={() => act(w, 'start', { item })}
-                    >
-                      教材 #{item}
-                    </button>
-                  ))}
+                  <div className="scene-list">
+                    {w.options.map((item, i) => (
+                      <div key={item}>
+                        <Snapshot
+                          read={read}
+                          path={'/work/' + w.id + '/preview/' + item}
+                        />
+                        <button onClick={() => act(w, 'start', { item })}>
+                          {w.captions?.[item] || '作業場面 ' + (i + 1)}
+                          から始める
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </details>
               )}
               {w.completed && (
@@ -600,9 +622,12 @@ export default function StudyPage({ standalone }) {
   const [account, setAccount] = useState(null)
   const [data, setData] = useState(null)
   const [message, setMessage] = useState('')
+  const [stale, setStale] = useState('')
+  const sending = useRef(false)
   const [busy, setBusy] = useState(false)
   async function run(fn) {
-    if (busy) return false
+    if (busy || sending.current) return false
+    sending.current = true
     setBusy(true)
     setMessage('')
     try {
@@ -612,11 +637,16 @@ export default function StudyPage({ standalone }) {
       setMessage(e.message)
       return false
     } finally {
+      sending.current = false
       setBusy(false)
     }
   }
   function load(a) {
-    return a.read(a.teacher ? '/teacher/dashboard' : '/me').then(setData)
+    return a.read(a.teacher ? '/teacher/dashboard' : '/me').then((value) => {
+      if (!value) throw Error('取得できませんでした')
+      setData(value)
+      setStale('')
+    })
   }
   function login(e) {
     e.preventDefault()
@@ -635,13 +665,31 @@ export default function StudyPage({ standalone }) {
     })
   }
   function send(path, body) {
+    if (stale) return Promise.resolve(false)
     return run(async () => {
-      await apiRequest('/study' + path, {
-        method: 'POST',
-        headers: account.headers,
-        body: JSON.stringify(body),
-      })
-      await load(account)
+      try {
+        await apiRequest('/study' + path, {
+          method: 'POST',
+          headers: account.headers,
+          body: JSON.stringify(body),
+        })
+      } catch (error) {
+        if (
+          error instanceof TypeError ||
+          error.status >= 500 ||
+          error.status === 409
+        )
+          setStale(
+            '送信結果を確認してください。再送せず、最新の状態を読み込みます。',
+          )
+        throw error
+      }
+      try {
+        await load(account)
+      } catch {
+        setStale('保存済みです。画面の更新に失敗しました。')
+        return
+      }
       if (!path.startsWith('/work/') || path.endsWith('/report'))
         setMessage('保存しました')
     })
@@ -650,7 +698,13 @@ export default function StudyPage({ standalone }) {
     const res = await fetch(
       apiResourceUrl(
         '/study/teacher/' +
-          (zip === 'data' ? 'analysis.zip' : zip ? 'reports.zip' : 'export'),
+          (zip === 'anon'
+            ? 'anonymous.zip'
+            : zip === 'data'
+              ? 'analysis.zip'
+              : zip
+                ? 'reports.zip'
+                : 'export'),
       ),
       {
         headers: account.headers,
@@ -660,7 +714,13 @@ export default function StudyPage({ standalone }) {
     const link = document.createElement('a')
     link.href = URL.createObjectURL(await res.blob())
     link.download =
-      zip === 'data' ? 'analysis.zip' : zip ? 'reports.zip' : 'study.csv'
+      zip === 'anon'
+        ? 'anonymous.zip'
+        : zip === 'data'
+          ? 'analysis.zip'
+          : zip
+            ? 'reports.zip'
+            : 'study.csv'
     link.click()
     setTimeout(() => URL.revokeObjectURL(link.href), 1000)
   }
@@ -697,17 +757,19 @@ export default function StudyPage({ standalone }) {
                   open={!!anchor}
                   onClose={() => setAnchor(null)}
                 >
-                  {['CSV出力', '集計 ZIP', 'KYT候補 ZIP'].map((label, i) => (
-                    <MenuItem
-                      key={label}
-                      onClick={() => {
-                        setAnchor(null)
-                        run(() => download([false, 'data', true][i]))
-                      }}
-                    >
-                      {label}
-                    </MenuItem>
-                  ))}
+                  {['CSV出力', '集計 ZIP', 'KYT候補 ZIP', '匿名集計 ZIP'].map(
+                    (label, i) => (
+                      <MenuItem
+                        key={label}
+                        onClick={() => {
+                          setAnchor(null)
+                          run(() => download([false, 'data', true, 'anon'][i]))
+                        }}
+                      >
+                        {label}
+                      </MenuItem>
+                    ),
+                  )}
                 </Menu>
               </>
             )}
@@ -717,6 +779,7 @@ export default function StudyPage({ standalone }) {
                 disabled={busy}
                 onClick={() => {
                   sessionStorage.removeItem('study-code')
+                  setStale('')
                   setAccount(null)
                   setData(null)
                   setMessage('')
@@ -739,7 +802,15 @@ export default function StudyPage({ standalone }) {
         message={message}
         anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
       />
-      <fieldset disabled={busy}>
+      {stale && (
+        <section role="alert">
+          {stale}
+          <button disabled={busy} onClick={() => run(() => load(account))}>
+            最新の状態を読み込む
+          </button>
+        </section>
+      )}
+      <fieldset disabled={busy || !!stale}>
         {!account ? (
           <section className="login-card">
             <div className="login-art">
