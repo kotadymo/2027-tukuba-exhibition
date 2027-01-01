@@ -639,23 +639,32 @@ const studentAccount = (key) => {
     read: (path) => apiRequest('/study' + path, { headers }),
   }
 }
+const teacherAccount = {
+  teacher: true,
+  headers: {},
+  read: (path) => apiRequest('/study' + path),
+}
+
 export default function StudyPage({ standalone, connected }) {
   useEffect(() => {
-    if (standalone !== 'student') return
-    const key = sessionStorage.getItem('study-code')
-    if (!key) return
+    const teacher = standalone === 'teacher'
+    const key = teacher ? null : sessionStorage.getItem('study-code')
+    if (!teacher && !key) return
     let live = true
-    const a = studentAccount(key)
+    const a = teacher ? teacherAccount : studentAccount(key)
     setBusy(true)
-    a.read('/me')
+    a.read(teacher ? '/teacher/dashboard' : '/me')
       .then((d) => {
+        if (!d) throw Error('データを取得できませんでした')
         if (live) {
           setData(d)
           setAccount(a)
         }
       })
-      .catch(() => {
-        if (live) sessionStorage.removeItem('study-code')
+      .catch((error) => {
+        if (!live) return
+        if (teacher) setStartupError(error.message)
+        else sessionStorage.removeItem('study-code')
       })
       .finally(() => {
         if (live) setBusy(false)
@@ -664,6 +673,7 @@ export default function StudyPage({ standalone, connected }) {
       live = false
     }
   }, [standalone])
+  const [startupError, setStartupError] = useState('')
   const [account, setAccount] = useState(null)
   const [data, setData] = useState(null)
   const [message, setMessage] = useState('')
@@ -696,12 +706,7 @@ export default function StudyPage({ standalone, connected }) {
   function login(e) {
     e.preventDefault()
     const form = e.target
-    const headers = { Authorization: 'Bearer ' + form.keycode.value.trim() }
-    const a = {
-      teacher: form.roleType.value === 'teacher',
-      headers,
-      read: (path) => apiRequest('/study' + path, { headers }),
-    }
+    const a = studentAccount(form.keycode.value.trim())
     run(async () => {
       await load(a)
       if (standalone === 'student' && form.remember?.checked)
@@ -796,21 +801,23 @@ export default function StudyPage({ standalone, connected }) {
                 <Refresh />
               </IconButton>
             </Tooltip>
-            <Tooltip title="ログアウト">
-              <IconButton
-                aria-label="ログアウト"
-                disabled={busy}
-                onClick={() => {
-                  sessionStorage.removeItem('study-code')
-                  setStale('')
-                  setAccount(null)
-                  setData(null)
-                  setMessage('')
-                }}
-              >
-                <Logout />
-              </IconButton>
-            </Tooltip>
+            {!account.teacher && (
+              <Tooltip title="ログアウト">
+                <IconButton
+                  aria-label="ログアウト"
+                  disabled={busy}
+                  onClick={() => {
+                    sessionStorage.removeItem('study-code')
+                    setStale('')
+                    setAccount(null)
+                    setData(null)
+                    setMessage('')
+                  }}
+                >
+                  <Logout />
+                </IconButton>
+              </Tooltip>
+            )}
           </>
         )}
       </div>
@@ -834,56 +841,39 @@ export default function StudyPage({ standalone, connected }) {
         </section>
       )}
       <fieldset disabled={busy || !!stale}>
-        {!account ? (
+        {!account && standalone === 'teacher' ? (
+          <section role="status">
+            {startupError ? (
+              <>
+                <p>{startupError}</p>
+                <button onClick={() => window.location.reload()}>
+                  再読み込み
+                </button>
+              </>
+            ) : (
+              '教員ホームを読み込んでいます…'
+            )}
+          </section>
+        ) : !account ? (
           <section className="login-card">
             <div className="login-art">
               <Shield />
-              <h3>
-                {standalone === 'teacher'
-                  ? '教員ログイン'
-                  : standalone === 'student'
-                    ? '生徒ログイン'
-                    : '安全学習を始める'}
-              </h3>
-              <span>
-                {standalone === 'teacher'
-                  ? '教材の確認・課題の配信・学習状況の確認'
-                  : '写真を見て、危険なところを探してみよう。'}
-              </span>
+              <h3>生徒ログイン</h3>
+              <span>写真を見て、危険なところを探してみよう。</span>
             </div>
             <div>
-              <h3>
-                {standalone === 'student'
-                  ? '学習コード'
-                  : standalone === 'teacher'
-                    ? '教員キー'
-                    : 'アカウント'}
-              </h3>
+              <h3>学習コード</h3>
               <p>
                 模擬データ用です。氏名などの個人情報を入力しないでください。
               </p>
               <form onSubmit={login}>
-                <select
-                  name="roleType"
-                  defaultValue={
-                    standalone === 'teacher' ? 'teacher' : 'student'
-                  }
-                  hidden={!!standalone}
-                  disabled={!!standalone}
-                  aria-label="利用者"
-                >
-                  <option value="student">生徒</option>
-                  <option value="teacher">教員</option>
-                </select>
                 <input
                   name="keycode"
                   type="password"
                   autoComplete="off"
                   required
                   aria-label="ログインコード"
-                  placeholder={
-                    standalone ? 'コードを入力' : '学習コード または 教員キー'
-                  }
+                  placeholder="学習コードを入力"
                 />
                 {standalone === 'student' && (
                   <label>

@@ -1,11 +1,11 @@
 """Research-mode snapshots, allocated work and server-side assessment."""
 
-import os
 import secrets
 from datetime import datetime, timezone
+from ipaddress import ip_address
 from typing import ClassVar
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy import JSON, ForeignKey, LargeBinary, UniqueConstraint, select
 from sqlalchemy.orm import Mapped, deferred, mapped_column
 
@@ -111,14 +111,14 @@ def check(condition, message="操作できません", status=422):
         raise HTTPException(status, message)
 
 
-def teacher(authorization: str = Header("")):
-    key = os.getenv("STUDY_TEACHER_KEY", "")
-    check(
-        key
-        and secrets.compare_digest(authorization.encode(), ("Bearer " + key).encode()),
-        "教員キーを確認してください（STUDY_TEACHER_KEY）",
-        403,
-    )
+def teacher(request: Request):
+    # Teacher operations include access to the entire roster and deletion.
+    try:
+        local = request.client is not None and ip_address(request.client.host).is_loopback
+    except ValueError:
+        local = False
+    check(local, "教員画面はサーバーを起動したPCで開いてください", 403)
+    check(not request.headers.get("authorization"), "教員画面から操作してください", 403)
 
 
 def learner(authorization: str = Header(""), db=Depends(session)):

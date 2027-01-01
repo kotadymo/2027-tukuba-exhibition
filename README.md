@@ -4,7 +4,7 @@ FastAPI と React（Vite）/ MUI で動作する、YOLO物体検出・安全教�
 
 ## 目的別の使い方
 
-通常起動時の入口はモード選択画面です。教員モードを使う場合は、起動前に同じターミナルで環境変数 `STUDY_TEACHER_KEY` を設定してください。モードの切り替えは画面の切り替えであり、管理APIへのアクセス制限は追加しません。
+通常起動時の入口はモード選択画面です。教員モードはパスワードなしで開きます。教員APIはループバック接続に限定しています。同じPCを操作できる人は全員、名簿の閲覧やデータ削除が可能です。外部公開やプロキシ経由の共有は避けてください。
 
 - **管理**（`?mode=admin`）でモデル、映像入力、危険理由、判定ルールを設定します。
 - **教員**（`?mode=teacher`）で「設定・出力」からクラスを登録します。「課題管理」→「動画から作成」では、動画選択 → AI解析 → 教材確認 → 課題作成 → 配信の順に進みます。準備済みなら「候補から作成」「既存教材から作成」も選べます。
@@ -119,7 +119,6 @@ FFmpeg の実行ファイルは `PATH` に追加するか、`FFMPEG_PATH` に指
 | 環境変数 | 初期値 | 用途 |
 | --- | --- | --- |
 | `APP_DATA_DIR` | リポジトリ直下の `data/` | DB・モデル・動画の保存先 |
-| `STUDY_TEACHER_KEY` | 未設定（教員APIは403） | 安全学習の教員用キー。サーバー起動前に設定 |
 | `DATABASE_URL` | `APP_DATA_DIR/app.db` | SQLAlchemy 接続 URL |
 | `MAX_MODEL_SIZE_BYTES` | 536870912 | `.pt` の最大サイズ（512 MiB） |
 | `MAX_VIDEO_SIZE_BYTES` | 1073741824 | MP4 の最大サイズ（1 GiB） |
@@ -171,12 +170,10 @@ cd frontend
 npm ci
 npm run build
 cd ../backend
-$env:STUDY_TEACHER_KEY = [guid]::NewGuid().ToString("N")
-$env:STUDY_TEACHER_KEY
 .\.venv\Scripts\python.exe -m uvicorn study_main:app --host 127.0.0.1
 ~~~
 
-- [教員画面](http://127.0.0.1:8000/index.html?study=teacher)を開き、PowerShell に表示されたキーでログインします。キーを再設定しても学習記録は残ります。
+- [教員画面](http://127.0.0.1:8000/index.html?study=teacher)を起動したPCで開くと、そのまま教員ホームに移動します。
 - [生徒画面](http://127.0.0.1:8000/)には各自の学習コードでログインします。共用端末ではコードを保存せず、使用後にログアウトしてください。
 - study_main は学習APIとビルド済み画面だけを提供します。従来の展示用サーバーには認証のない管理機能があるため、外部公開や実名の登録は避けてください。
 

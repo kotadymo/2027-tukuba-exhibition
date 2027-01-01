@@ -1,12 +1,12 @@
 import csv
 import io
 import json
-import os
 import unittest
 import zipfile
 from unittest.mock import patch
 
 import test_education as fixtures
+from fastapi.testclient import TestClient
 
 from app.database import AlertEvent, AlertRule, HazardReason
 from app.study import session
@@ -37,21 +37,19 @@ class StudyTests(unittest.TestCase):
         self.case = fixtures.EducationTests()
         self.case.setUp()
         self.addCleanup(self.case.tearDown)
-        self.client = self.case.client
-        self.env = patch.dict(os.environ, STUDY_TEACHER_KEY="test-key")
-        self.env.start()
-        self.addCleanup(self.env.stop)
+        self.client = TestClient(fixtures.app, client=("127.0.0.1", 50000))
+        self.addCleanup(self.client.close)
         overrides = fixtures.app.dependency_overrides
         overrides[session] = overrides[fixtures._get_db]
         self.addCleanup(overrides.pop, session)
         with self.case.session_factory() as db:
             seed(self.case, db)
 
-    def call(self, path, data=None, key="test-key", status=200):
+    def call(self, path, data=None, key=None, status=200):
         response = self.client.request(
             "GET" if data is None else "POST",
             "/api/study/" + path,
-            headers={"Authorization": "Bearer " + key},
+            headers={"Authorization": "Bearer " + key} if key else {},
             json=data,
         )
         self.assertEqual(response.status_code, status, response.text[:200])
@@ -120,7 +118,6 @@ class StudyTests(unittest.TestCase):
         self.assertEqual(d["notes"][1]["decision"], "KYT候補")
         response = self.client.get(
             "/api/study/teacher/reports.zip",
-            headers={"Authorization": "Bearer test-key"},
         )
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             item = json.loads(archive.read("reports.json"))[0]
@@ -303,19 +300,17 @@ class StudyTests(unittest.TestCase):
                 copy_database(p / "a", p / "c")
 
     def test_standalone_and_export(self):
-        from fastapi.testclient import TestClient
-
         from study_main import app
 
         self.prepare()
         app.dependency_overrides[session] = fixtures.app.dependency_overrides[session]
         self.addCleanup(app.dependency_overrides.pop, session)
-        client = TestClient(app)
+        client = TestClient(app, client=("::1", 50000))
         self.addCleanup(client.close)
         self.assertEqual(client.get("/api/alerts").status_code, 404)
         path = "/api/study/teacher/analysis.zip"
-        self.assertIn(client.get(path).status_code, [401, 403])
-        data = client.get(path, headers={"Authorization": "Bearer test-key"})
+        data = client.get(path)
+        self.assertEqual(data.status_code, 200)
         with zipfile.ZipFile(io.BytesIO(data.content)) as z:
             self.assertIsNone(z.testzip())
             rows = list(
@@ -420,7 +415,6 @@ class StudyTests(unittest.TestCase):
         for file in ["analysis", "anonymous"]:
             response = self.client.get(
                 "/api/study/teacher/" + file + ".zip",
-                headers={"Authorization": "Bearer test-key"},
             )
             with zipfile.ZipFile(io.BytesIO(response.content)) as z:
                 self.assertIn(b"1,learn,1,0,1,0,0,1", z.read("quadrants.csv"))
@@ -523,3 +517,11 @@ class StudyTests(unittest.TestCase):
         self.assertEqual(result["raw"], 1)
         self.assertEqual(self.call("teacher/candidates?job_id=999")["raw"], 0)
         self.assertEqual(self.call("teacher/candidates")["raw"], 3)
+
+    def test_teacher_requires_no_password_on_local_pc(self):
+        self.call("teacher/dashboard")
+        self.call("me", status=403)
+        remote = TestClient(fixtures.app, client=("192.0.2.8", 50000))
+        self.addCleanup(remote.close)
+        for route in ("dashboard", "candidates", "analysis.zip"):
+            self.assertEqual(remote.get("/api/study/teacher/" + route).status_code, 403)
