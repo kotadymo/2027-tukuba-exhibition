@@ -1,6 +1,5 @@
 import { ButtonBase } from '@mui/material'
 import { ModeButton } from '../design/Controls.jsx'
-import Live from '@mui/icons-material/LiveTvRounded'
 import School from '@mui/icons-material/SchoolOutlined'
 import Class from '@mui/icons-material/CoPresentRounded'
 import Settings from '@mui/icons-material/TuneRounded'
@@ -21,13 +20,6 @@ const entries = [
     '生徒',
     '今日の課題に取り組む',
     '危険箇所の選択・復習・学習記録',
-  ],
-  [
-    'exhibit',
-    Live,
-    '展示',
-    '映像とクイズで体験する',
-    'ライブ検知・クイズ・イラスト',
   ],
   [
     'admin',

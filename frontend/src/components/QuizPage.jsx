@@ -1,17 +1,3 @@
-import workshop from './workshop.svg'
-import { Fullscreen } from '../design/Controls.jsx'
-const sample = {
-  image_width: 800,
-  image_height: 450,
-  target_bbox: [336, 246, 484, 354],
-  choices: [
-    { id: 1, text: '通路の箱につまずくおそれがあるため' },
-    { id: 2, text: '箱の色が作業台と似ているため' },
-  ],
-  correct_choice_id: 1,
-  explanation:
-    '作業台の間は人が通ります。箱は決められた置き場に移し、通路を空けておきます。',
-}
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Alert,
@@ -36,28 +22,9 @@ import { apiRequest, apiResourceUrl } from '../services/api.js'
 
 const clampZoom = (value) => Math.min(3, Math.max(1, value))
 
-export default function QuizPage({
-  onBack,
-  demo,
-  backLabel = 'ダッシュボードに戻る',
-}) {
-  const [waiting, wait] = useState(false)
+export default function QuizPage({ onBack }) {
+  const backLabel = "ダッシュボードに戻る"
   const [miss, setMiss] = useState(false)
-  useEffect(() => {
-    if (!demo || waiting) return
-    let timer
-    const reset = () => {
-      clearTimeout(timer)
-      timer = setTimeout(() => wait(true), 90000)
-    }
-    reset()
-    const events = ['pointerdown', 'keydown', 'wheel', 'touchmove']
-    events.forEach((e) => window.addEventListener(e, reset))
-    return () => {
-      clearTimeout(timer)
-      events.forEach((e) => window.removeEventListener(e, reset))
-    }
-  }, [demo, waiting])
 
   const [attempt, setAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -72,11 +39,6 @@ export default function QuizPage({
   const question = questions[questionIndex]
 
   useEffect(() => {
-    if (demo) {
-      setQuestions([sample])
-      setLoading(false)
-      return
-    }
     let active = true
     apiRequest('/quiz/generate', {
       method: 'POST',
@@ -96,7 +58,7 @@ export default function QuizPage({
     return () => {
       active = false
     }
-  }, [attempt, demo])
+  }, [attempt])
 
   const handleTargetPointer = useCallback(
     (event) => {
@@ -149,22 +111,6 @@ export default function QuizPage({
     setAttempt((current) => current + 1)
   }
 
-  if (demo && waiting)
-    return (
-      <Stack spacing={3} sx={{ alignItems: 'center', py: 10 }}>
-        <Typography variant="h1">危険を見つけよう</Typography>
-        <Button
-          variant="contained"
-          onClick={() => {
-            beginAgain()
-            wait(false)
-          }}
-        >
-          体験を始める
-        </Button>
-        <Button onClick={onBack}>展示を終了</Button>
-      </Stack>
-    )
   if (loading) {
     return (
       <Box sx={{ minHeight: '65vh', display: 'grid', placeItems: 'center' }}>
@@ -243,7 +189,7 @@ export default function QuizPage({
                   startIcon={<ReplayRounded />}
                   variant="contained"
                 >
-                  {demo ? '次の方へ' : 'もう一度挑戦'}
+                  もう一度挑戦
                 </Button>
                 <Button
                   onClick={onBack}
@@ -263,7 +209,7 @@ export default function QuizPage({
   const progress =
     ((questionIndex + (phase === 'explanation' ? 1 : 0)) / questions.length) *
     100
-  const imageUrl = demo ? workshop : apiResourceUrl(question.image_url)
+  const imageUrl = apiResourceUrl(question.image_url)
   const displayedTarget = phase !== 'tap'
 
   return (
@@ -283,12 +229,11 @@ export default function QuizPage({
           </IconButton>
           <Box>
             <Typography color="text.secondary" variant="overline">
-              {demo ? '展示デモ ／ イラスト教材・記録なし' : '安全教育クイズ'}
+              安全教育クイズ
             </Typography>
             <Typography variant="h2">危険を見つけよう</Typography>
           </Box>
         </Stack>
-        {demo && <Fullscreen />}
         <Typography color="text.secondary" variant="h3">
           {questionIndex + 1} / {questions.length} 問
         </Typography>

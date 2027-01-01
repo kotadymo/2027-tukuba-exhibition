@@ -37,8 +37,8 @@ function Root() {
               <StudyPage standalone={studyMode} connected={!direct} />
             </Suspense>
           </main>
-        ) : screenMode === 'admin' || screenMode === 'exhibit' ? (
-          <App exhibit={screenMode === 'exhibit'} />
+        ) : screenMode === 'admin' ? (
+          <App />
         ) : (
           <ModeHub />
         )}

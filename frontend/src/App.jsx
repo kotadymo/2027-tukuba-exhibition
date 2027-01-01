@@ -30,7 +30,6 @@ import './App.css'
 import {ModeButton,Fullscreen} from './design/Controls.jsx'
 import {Menu} from '@mui/material'
 import More from '@mui/icons-material/MoreHorizRounded'
-import workshop from './components/workshop.svg'
 import Shield from '@mui/icons-material/VerifiedUserOutlined'
 
 
@@ -501,8 +500,7 @@ function HazardReasonEditor({ reason, onSave, onCancel, saving }) {
   )
 }
 
-function App({exhibit=false}) {
-  const [demo,setDemo]=useState(false)
+function App() {
   const [menu, setMenu] = useState(null)
   const [page, setPage] = useState('dashboard')
   const [loading, setLoading] = useState(true)
@@ -1269,17 +1267,8 @@ function App({exhibit=false}) {
     )
   }
 
-  if(exhibit) return <main className="exhibit-view">
-    {page==='quiz'?<Suspense fallback="準備中…"><QuizPage demo={demo} backLabel="展示画面に戻る" onBack={()=>{setDemo(false);setPage('dashboard')}}/></Suspense>:<>
-    <header><a href="index.html">← モード選択</a><ModeButton/><Fullscreen/></header>
-    <h1>映像から危険を見つけよう</h1>
-    {shownFrame?<div className="panel"><CanvasView frame={shownFrame} settings={settings} alerts={activeAlerts} message={streamMessage} /></div>:<figure><img src={workshop} alt="実習室のイラスト教材"/><figcaption>イラスト教材　／　映像入力なし</figcaption></figure>}
-    <p role="status">{activeAlerts.length?'危険の候補を検知しました。画面の枠に注目してください。':shownFrame?'枠で囲まれた物体に注目してみよう。':'映像の準備中でもイラストで体験できます。'}</p>
-    <div className="exhibit-actions"><AppButton variant="contained" color="primary" onClick={()=>{setDemo(true);setPage('quiz')}}>イラストで体験</AppButton><AppButton onClick={()=>{setDemo(false);setPage('quiz')}}>検知画像でクイズ</AppButton></div>
-    </>}
-  </main>
   return (
-    <div className={page==="quiz"&&demo?"app-shell presenting":"app-shell"}>
+    <div className="app-shell">
       <aside className="sidebar">
         <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setPage('dashboard') }}>
           <span className="brand-mark"><Shield /></span>
@@ -1301,7 +1290,7 @@ function App({exhibit=false}) {
                   setAlertFilterJobId(null)
                   refreshData(null).catch(() => {})
                 }
-                setDemo(false);setPage(item.id)
+                setPage(item.id)
               }}
               type="button"
             >
@@ -1317,7 +1306,7 @@ function App({exhibit=false}) {
             {navigation.slice(4).map(item=><MenuItem key={item.id} selected={item.id===page} onClick={()=>{
               setMenu(null)
               if(item.id==='alerts'){setAlertFilterJobId(null); refreshData(null).catch(()=>{})}
-              setDemo(false);setPage(item.id)
+              setPage(item.id)
             }}>{item.icon}　{item.label}</MenuItem>)}
           </Menu>
         </nav>
@@ -1352,7 +1341,7 @@ function App({exhibit=false}) {
             )}
             {page !== 'quiz' && (
               <AppButton
-                onClick={() => {setDemo(false);setPage('quiz')}}
+                onClick={() => {setPage('quiz')}}
                 startIcon={<SchoolOutlined />}
                 variant="contained"
               >
@@ -1417,9 +1406,9 @@ function App({exhibit=false}) {
 
         {page === 'dashboard' && (
           <div className="page-content dashboard-page">
-            <details className="demo-guide"><summary>映像の準備と教材作成</summary>
+            <details className="setup-guide"><summary>映像の準備と教材作成</summary>
               <p>モデル・判定ルール・映像入力を設定してください。動画から課題を作成する場合は、教員モードで「動画から作成」を選びます。</p>
-              <a href="?mode=teacher">教員モードへ</a>　<a href="?mode=exhibit">展示モードへ</a>
+              <a href="?mode=teacher">教員モードへ</a>
             </details>
             <section className="metrics-grid">
               <div className="metric-card">
@@ -1713,7 +1702,7 @@ function App({exhibit=false}) {
 
         {page === 'quiz' && (
           <Suspense fallback={<div className="empty-list">教材画面を読み込んでいます…</div>}>
-            <QuizPage demo={demo} onBack={() => setPage('dashboard')} />
+            <QuizPage onBack={() => setPage('dashboard')} />
           </Suspense>
         )}
 
